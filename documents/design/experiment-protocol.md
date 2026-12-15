@@ -126,6 +126,11 @@ README §9 の列挙を運用必須とする: strategy hash・親・仮説・dat
 2. Kaseifu 導出の文書が未入手なら Phase 2 開始ゲート (入手 or 再導出の文書化) とする。
 3. Robust 実体の入手時期が遅れる場合、合成 + 公開小規模集合で先行し、Robust 置換を別 campaign とする (混ぜない)。
 
+## 8. T2 確定 (2026-12-16, G2 レビュー待ち)
+
+- フォールバック campaign `benchmark-fallback-2026-12-16` で P5–P6 を具体化した: topic 単位・事前凍結 (dev 8 / test 4)、凍結値 (K=100・`rel_threshold` 1・fusion `concat-dedup-first`・予算 max_queries 1 / timeout 30s / cost 0・coverage 必須 1.0)、sealed は固定ベースラインの記録として 1 回のみ実行し、再実行は `sealed_runs.jsonl` のガードが拒否する (理由付きの明示再実行のみ可)。
+- Robust 実体は `pending-entity` (NIST agreement が必要で不在) のため、`disks45/nocr` 後継の選択・取得手順を `datasets/robust04_manifest.json` に記録し、置換を別 campaign とした (上記 3 の実施)。
+
 ---
 
 *関連文書: architecture (module 境界)、evaluation (指標・ベースライン・採否則)、implementation-plan (Phase 1 以降のタスク)。*

@@ -1,0 +1,456 @@
+{
+  "corpus_version": "benchmark-fallback-v1",
+  "seed": 20261217,
+  "spec_digest": "cf39e80d5a306fee",
+  "file_count": 56,
+  "files": [
+    {
+      "relpath": "bmk-en-01-harbor-invoice-src.txt",
+      "topic": "FB-EN-01",
+      "role": "source",
+      "coverage_token": "bmcov001",
+      "sha256": "f125c74aa06f30a34408b9bce949acd8bf93f8b5cc175bfd9083d69878a87b5c",
+      "bytes": 300
+    },
+    {
+      "relpath": "bmk-en-01-harbor-invoice-rel-a.txt",
+      "topic": "FB-EN-01",
+      "role": "relevant",
+      "coverage_token": "bmcov002",
+      "sha256": "deb7f50f6b00ae016f192bfbae847424c3461d902ae1d8e75e20d038188bd1f2",
+      "bytes": 422
+    },
+    {
+      "relpath": "bmk-en-01-harbor-invoice-rel-b.txt",
+      "topic": "FB-EN-01",
+      "role": "relevant",
+      "coverage_token": "bmcov003",
+      "sha256": "2d0953c35e3d34b34c844afaad477de5427a83b45bec35216685e67fc8149ad0",
+      "bytes": 364
+    },
+    {
+      "relpath": "bmk-en-01-harbor-invoice-rel-c.txt",
+      "topic": "FB-EN-01",
+      "role": "relevant",
+      "coverage_token": "bmcov004",
+      "sha256": "d0f0ba69ede11ee761560d80e99304f3f2b65a89d2c10dd91e361cae5b9dbc53",
+      "bytes": 466
+    },
+    {
+      "relpath": "bmk-en-02-lighthouse-repair-src.txt",
+      "topic": "FB-EN-02",
+      "role": "source",
+      "coverage_token": "bmcov005",
+      "sha256": "caad76b084145f8091c3f1f266f1b0f316366b07f91221f9df594226b3479fe3",
+      "bytes": 375
+    },
+    {
+      "relpath": "bmk-en-02-lighthouse-repair-rel-a.txt",
+      "topic": "FB-EN-02",
+      "role": "relevant",
+      "coverage_token": "bmcov006",
+      "sha256": "329516515ada79bfc0016324e1315bd5df51cce13bd8b5cdcb1f4966e640d87d",
+      "bytes": 476
+    },
+    {
+      "relpath": "bmk-en-02-lighthouse-repair-rel-b.txt",
+      "topic": "FB-EN-02",
+      "role": "relevant",
+      "coverage_token": "bmcov007",
+      "sha256": "fa27ea61c39e3f375d09d0d67e7562099edff615a36cb59730044d884233ad43",
+      "bytes": 425
+    },
+    {
+      "relpath": "bmk-en-02-lighthouse-repair-rel-c.txt",
+      "topic": "FB-EN-02",
+      "role": "relevant",
+      "coverage_token": "bmcov008",
+      "sha256": "02b76480e661741b29b396c151fdbe2dbd9be5657845ac51a10322fd41a28319",
+      "bytes": 364
+    },
+    {
+      "relpath": "bmk-en-03-orchard-ledger-src.txt",
+      "topic": "FB-EN-03",
+      "role": "source",
+      "coverage_token": "bmcov009",
+      "sha256": "1bf0e1dae413f1e05652b7c64422e9225501d433264ef04887d64b4977183b28",
+      "bytes": 414
+    },
+    {
+      "relpath": "bmk-en-03-orchard-ledger-rel-a.txt",
+      "topic": "FB-EN-03",
+      "role": "relevant",
+      "coverage_token": "bmcov010",
+      "sha256": "d5176e3e516650fae999732dd89f46762a2ca1a8981b21d3a4c2baef70bc674c",
+      "bytes": 343
+    },
+    {
+      "relpath": "bmk-en-03-orchard-ledger-rel-b.txt",
+      "topic": "FB-EN-03",
+      "role": "relevant",
+      "coverage_token": "bmcov011",
+      "sha256": "06b56aabf14cbfb3b14ee7dc286c4e69478c315e04975640d2d82ec31b41b52c",
+      "bytes": 466
+    },
+    {
+      "relpath": "bmk-en-03-orchard-ledger-rel-c.txt",
+      "topic": "FB-EN-03",
+      "role": "relevant",
+      "coverage_token": "bmcov012",
+      "sha256": "d661aff3318dc33765a7091fe7c55ba331c5df01ecb7e6642b795f980c72ed1d",
+      "bytes": 404
+    },
+    {
+      "relpath": "bmk-en-04-ferry-schedule-src.txt",
+      "topic": "FB-EN-04",
+      "role": "source",
+      "coverage_token": "bmcov013",
+      "sha256": "4aa7e2f0ee33efd643070dd25ab7bef857c2c34efce2a80ea4763a10ea136686",
+      "bytes": 297
+    },
+    {
+      "relpath": "bmk-en-04-ferry-schedule-rel-a.txt",
+      "topic": "FB-EN-04",
+      "role": "relevant",
+      "coverage_token": "bmcov014",
+      "sha256": "12c5ceb41f014f84a5210177541d1005708781fb3d9b791c20361e541278ee4b",
+      "bytes": 414
+    },
+    {
+      "relpath": "bmk-en-04-ferry-schedule-rel-b.txt",
+      "topic": "FB-EN-04",
+      "role": "relevant",
+      "coverage_token": "bmcov015",
+      "sha256": "0ed5e336ba9c78951b3bdec993dd00d3d8f8862566bc3eb7d12c28a1e98de127",
+      "bytes": 356
+    },
+    {
+      "relpath": "bmk-en-04-ferry-schedule-rel-c.txt",
+      "topic": "FB-EN-04",
+      "role": "relevant",
+      "coverage_token": "bmcov016",
+      "sha256": "52134ab1a011e4c28e08d1d5346adb1e646dd339107177ca1bcb669244637b5d",
+      "bytes": 459
+    },
+    {
+      "relpath": "bmk-en-05-glacier-survey-src.txt",
+      "topic": "FB-EN-05",
+      "role": "source",
+      "coverage_token": "bmcov017",
+      "sha256": "efe054914356eb564461999aa92a8dc1446627f993e2f55de66d7edfb07f552f",
+      "bytes": 364
+    },
+    {
+      "relpath": "bmk-en-05-glacier-survey-rel-a.txt",
+      "topic": "FB-EN-05",
+      "role": "relevant",
+      "coverage_token": "bmcov018",
+      "sha256": "ef3c684936f2b6f4e9ad867ebfbb703b58c5b6e760c459f2345a77e874d69dbe",
+      "bytes": 483
+    },
+    {
+      "relpath": "bmk-en-05-glacier-survey-rel-b.txt",
+      "topic": "FB-EN-05",
+      "role": "relevant",
+      "coverage_token": "bmcov019",
+      "sha256": "5031b9462e62fc6b8584929ff9c0246a2e2854651e5710129e40c5e77ffb23fc",
+      "bytes": 439
+    },
+    {
+      "relpath": "bmk-en-05-glacier-survey-rel-c.txt",
+      "topic": "FB-EN-05",
+      "role": "relevant",
+      "coverage_token": "bmcov020",
+      "sha256": "bcc2dcd07cc2de82114f62d2bb73e3aacc4b225378b46c91d18e70e0ae7a9209",
+      "bytes": 368
+    },
+    {
+      "relpath": "bmk-en-06-copper-archive-src.txt",
+      "topic": "FB-EN-06",
+      "role": "source",
+      "coverage_token": "bmcov021",
+      "sha256": "273aa94775ca6147c9119b8ecdffe589731608aa3bdcfa03f31153d4b88ccf06",
+      "bytes": 424
+    },
+    {
+      "relpath": "bmk-en-06-copper-archive-rel-a.txt",
+      "topic": "FB-EN-06",
+      "role": "relevant",
+      "coverage_token": "bmcov022",
+      "sha256": "40f2851cdb04d57400311f49bbae186c9332f49b9b10fd21d9999bbddb34c5cf",
+      "bytes": 360
+    },
+    {
+      "relpath": "bmk-en-06-copper-archive-rel-b.txt",
+      "topic": "FB-EN-06",
+      "role": "relevant",
+      "coverage_token": "bmcov023",
+      "sha256": "91d2e38f0b95ff4fc0c163d6434f46cc036b9d59ebcc091144c080a08b0c1df6",
+      "bytes": 480
+    },
+    {
+      "relpath": "bmk-en-06-copper-archive-rel-c.txt",
+      "topic": "FB-EN-06",
+      "role": "relevant",
+      "coverage_token": "bmcov024",
+      "sha256": "56463741545cc50c54a22117f748024d91c6afd4105f28fa527d9d6985bb0eef",
+      "bytes": 422
+    },
+    {
+      "relpath": "bmk-en-07-willow-clinic-src.txt",
+      "topic": "FB-EN-07",
+      "role": "source",
+      "coverage_token": "bmcov025",
+      "sha256": "9fb052c693b8e88f145b84eb5e90a619c61f6251484e99f4304353ea61f72b26",
+      "bytes": 311
+    },
+    {
+      "relpath": "bmk-en-07-willow-clinic-rel-a.txt",
+      "topic": "FB-EN-07",
+      "role": "relevant",
+      "coverage_token": "bmcov026",
+      "sha256": "1998c77e641de03cf6953f14969195361ab7952334a30189865b9577ed2e6b16",
+      "bytes": 408
+    },
+    {
+      "relpath": "bmk-en-07-willow-clinic-rel-b.txt",
+      "topic": "FB-EN-07",
+      "role": "relevant",
+      "coverage_token": "bmcov027",
+      "sha256": "cac760ef4050bc62f460d1dc6381377b27e1bab47c8fb130c6365c040367dd11",
+      "bytes": 362
+    },
+    {
+      "relpath": "bmk-en-07-willow-clinic-rel-c.txt",
+      "topic": "FB-EN-07",
+      "role": "relevant",
+      "coverage_token": "bmcov028",
+      "sha256": "913c91cafb48a332aa3040cd4e075a6e09904edf4b7ca0ceac06f1acb5cbe737",
+      "bytes": 464
+    },
+    {
+      "relpath": "bmk-en-08-meadow-transit-src.txt",
+      "topic": "FB-EN-08",
+      "role": "source",
+      "coverage_token": "bmcov029",
+      "sha256": "c23d1ac4de72fa3df639547329227e6ea6d5d0de527a17e19fe62c9f178a8f27",
+      "bytes": 358
+    },
+    {
+      "relpath": "bmk-en-08-meadow-transit-rel-a.txt",
+      "topic": "FB-EN-08",
+      "role": "relevant",
+      "coverage_token": "bmcov030",
+      "sha256": "cbc069db1db8908f9881fe4506c66b0863b9f4e2a84a3b1bfa133e0bba4ebe1e",
+      "bytes": 465
+    },
+    {
+      "relpath": "bmk-en-08-meadow-transit-rel-b.txt",
+      "topic": "FB-EN-08",
+      "role": "relevant",
+      "coverage_token": "bmcov031",
+      "sha256": "96adceee84963506cb5d7a4b03690494c7619b26847f13461f1f974e63a9bd8c",
+      "bytes": 426
+    },
+    {
+      "relpath": "bmk-en-08-meadow-transit-rel-c.txt",
+      "topic": "FB-EN-08",
+      "role": "relevant",
+      "coverage_token": "bmcov032",
+      "sha256": "919774047a836dd6e7c67d47df264fb958378f56a12276a4824634efa31d01b5",
+      "bytes": 367
+    },
+    {
+      "relpath": "bmk-en-09-quay-receipt-src.txt",
+      "topic": "FB-EN-09",
+      "role": "source",
+      "coverage_token": "bmcov033",
+      "sha256": "1c3fec15887239c36bbcdcbf674aa394434bf1bb7d5f4b7efa5f8975c707d882",
+      "bytes": 412
+    },
+    {
+      "relpath": "dockside-invoice-entry-a.txt",
+      "topic": "FB-EN-09",
+      "role": "relevant",
+      "coverage_token": "bmcov034",
+      "sha256": "82a49f2f8d27a9525f97f5112a0c12e0e1072dceb234a4a720e6b3c149edf310",
+      "bytes": 346
+    },
+    {
+      "relpath": "dockside-invoice-entry-b.txt",
+      "topic": "FB-EN-09",
+      "role": "relevant",
+      "coverage_token": "bmcov035",
+      "sha256": "4afe0415bea11019bf56a53a7fed2623491e15be4686ced837061df85fad222e",
+      "bytes": 488
+    },
+    {
+      "relpath": "dockside-invoice-entry-c.txt",
+      "topic": "FB-EN-09",
+      "role": "relevant",
+      "coverage_token": "bmcov036",
+      "sha256": "0b3922a1e861fe88f59239d7c8fe95171aa86255fe9ae4968d722d1ec2819176",
+      "bytes": 407
+    },
+    {
+      "relpath": "bmk-en-10-beacon-toll-src.txt",
+      "topic": "FB-EN-10",
+      "role": "source",
+      "coverage_token": "bmcov037",
+      "sha256": "59fa9d5c283412e180a13ac4b46431e67c51c0e0c7b9683b56a5d0ec5ef0ab19",
+      "bytes": 297
+    },
+    {
+      "relpath": "harbor-dues-record-a.txt",
+      "topic": "FB-EN-10",
+      "role": "relevant",
+      "coverage_token": "bmcov038",
+      "sha256": "70e8783746d6027edbc939ecdbeb5181d02029afaa11a459db703d92abbafd94",
+      "bytes": 424
+    },
+    {
+      "relpath": "harbor-dues-record-b.txt",
+      "topic": "FB-EN-10",
+      "role": "relevant",
+      "coverage_token": "bmcov039",
+      "sha256": "e5450243b6a68e446ad41e6df8d542a99fa7a53b74c4c3d1935141df84c8add5",
+      "bytes": 350
+    },
+    {
+      "relpath": "harbor-dues-record-c.txt",
+      "topic": "FB-EN-10",
+      "role": "relevant",
+      "coverage_token": "bmcov040",
+      "sha256": "35a73a78b5e6c71746ad85a42031c21d7039894f569f40453a06408022e92189",
+      "bytes": 466
+    },
+    {
+      "relpath": "bmk-ja-01-seikyu-請求書-src.txt",
+      "topic": "FB-JA-01",
+      "role": "source",
+      "coverage_token": "bmcov041",
+      "sha256": "af0575f4b03515a7b5e0327018e78a5a0f0d911f764b9928d22d6d3fe4782689",
+      "bytes": 360
+    },
+    {
+      "relpath": "bmk-ja-01-seikyu-請求書-rel-a.txt",
+      "topic": "FB-JA-01",
+      "role": "relevant",
+      "coverage_token": "bmcov042",
+      "sha256": "c35b543f9da6463bc3e724da2c60ed008dc89a49d62ebe1fea0e795c634aee12",
+      "bytes": 478
+    },
+    {
+      "relpath": "bmk-ja-01-seikyu-請求書-rel-b.txt",
+      "topic": "FB-JA-01",
+      "role": "relevant",
+      "coverage_token": "bmcov043",
+      "sha256": "4e1c3391e0c18fee27d3307f009750ccba5b4e6312563461c08acd4aa625523c",
+      "bytes": 411
+    },
+    {
+      "relpath": "bmk-ja-02-nouhin-納品-src.txt",
+      "topic": "FB-JA-02",
+      "role": "source",
+      "coverage_token": "bmcov044",
+      "sha256": "900b1fa5c2c6ebc4ef49e886febd339aaf1ea4a109160738857022721c69711a",
+      "bytes": 362
+    },
+    {
+      "relpath": "keihi-seisan-doc-a.txt",
+      "topic": "FB-JA-02",
+      "role": "relevant",
+      "coverage_token": "bmcov045",
+      "sha256": "fb12d1cb659cb18c092bdbcbcdc66eb5aa072adb7c25d5d515f97f272b7402f2",
+      "bytes": 457
+    },
+    {
+      "relpath": "keihi-seisan-doc-b.txt",
+      "topic": "FB-JA-02",
+      "role": "relevant",
+      "coverage_token": "bmcov046",
+      "sha256": "f587491c4500a78476398490a745aec56782e4c0e94a0dbd96700ea356d8177d",
+      "bytes": 410
+    },
+    {
+      "relpath": "bmk-distractor-01-invoice-draft.txt",
+      "topic": null,
+      "role": "distractor",
+      "coverage_token": "bmcov047",
+      "sha256": "63a071bd2d7cef54dda2295d9b39daf4e0e25b6be755a0975b60b0c899fbe69b",
+      "bytes": 242
+    },
+    {
+      "relpath": "bmk-distractor-02-report-summary.txt",
+      "topic": null,
+      "role": "distractor",
+      "coverage_token": "bmcov048",
+      "sha256": "17adc08850c9cd729fc4d2bb8a7f4bc2a12a31060227f6b13584f1456c9adbec",
+      "bytes": 224
+    },
+    {
+      "relpath": "bmk-distractor-03-memo-office.txt",
+      "topic": null,
+      "role": "distractor",
+      "coverage_token": "bmcov049",
+      "sha256": "114a2543db6f2442ba2bb8265e056ddc93980cfd2392ff0f8cb4ec7f217e2090",
+      "bytes": 235
+    },
+    {
+      "relpath": "bmk-distractor-04-schedule-note.txt",
+      "topic": null,
+      "role": "distractor",
+      "coverage_token": "bmcov050",
+      "sha256": "ca56e91705cfe7825055a7529ddd237381a392cb585e54f470b8941bc222d0a4",
+      "bytes": 235
+    },
+    {
+      "relpath": "bmk-distractor-05-ledger-copy.txt",
+      "topic": null,
+      "role": "distractor",
+      "coverage_token": "bmcov051",
+      "sha256": "9e1e5420dd371bf645c3a549098336e607ff47c149d70b149cfc697b331f3674",
+      "bytes": 222
+    },
+    {
+      "relpath": "bmk-distractor-06-transit-slip.txt",
+      "topic": null,
+      "role": "distractor",
+      "coverage_token": "bmcov052",
+      "sha256": "a84fe32d3bdbf4923e6e81bbe3862b47156bc1ca7ff3f27e5536e4667ae5d99b",
+      "bytes": 219
+    },
+    {
+      "relpath": "bmk-distractor-07-clinic-form.txt",
+      "topic": null,
+      "role": "distractor",
+      "coverage_token": "bmcov053",
+      "sha256": "5477f77fd0e8d0c4222944f68960fc6ac5156804f5208e1e7f94dd6b59d37443",
+      "bytes": 227
+    },
+    {
+      "relpath": "bmk-distractor-08-survey-sketch.txt",
+      "topic": null,
+      "role": "distractor",
+      "coverage_token": "bmcov054",
+      "sha256": "7f052a8cd8573312450e52edbf549098c140337baa9855c496135960d4214a24",
+      "bytes": 221
+    },
+    {
+      "relpath": "bmk-distractor-09-invoice-duplicate.txt",
+      "topic": null,
+      "role": "distractor",
+      "coverage_token": "bmcov055",
+      "sha256": "9d4b597cb17a60062fcef9b46d77b294bee006e5564f903933fb106c941c868e",
+      "bytes": 225
+    },
+    {
+      "relpath": "bmk-distractor-10-harbor-notice.txt",
+      "topic": null,
+      "role": "distractor",
+      "coverage_token": "bmcov056",
+      "sha256": "3a9cf9a5916021df48e689f71876d16bd023cb8e32304ef8ad007d36ccc6469f",
+      "bytes": 223
+    }
+  ]
+}

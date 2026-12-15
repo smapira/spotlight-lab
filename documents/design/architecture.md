@@ -204,7 +204,7 @@ spotlight-lab/
   - `llm` / `dspy`: Phase 3 以降の opt-in として予約するが、現時点では extra として定義しない。理由: Phase 3 (T4b) が条件付きであり、未確定の重い依存を `uv.lock` に持ち込む必要がないため。導入時に版・optuna 有無を manifest に記録する (T4-02)。
 - `.venv` 運用: `.venv/` は `.gitignore` で追跡対象外。実行は `uv run` 経由 (`uv run spotlight-lab doctor`、`uv run pytest`) とし、直接の system python 呼び出しやグローバル pip install をしない。エントリポイントは `[project.scripts]` の `spotlight-lab` (`src/spotlight_lab/cli.py:main`)。
 - PyTerrier / Java は必須依存にせず、`spotlight-lab doctor` で有無を診断する (related-work §5 の「Java 必須にしない」判断を継承)。evaluator の `ir_measures` 直利用への切替えは campaign manifest に記録する (implementation-plan §10-3)。
-
+- 決定 D11 (T2, 2026-12-16): BM25/TF-IDF 参照系は stdlib 実装 (`reference.py`) とし、scikit-learn を eval extra に追加しない。採用理由: Java 不可で Terrier 経路が動かず、56 文書規模に重いバイナリ依存は不要で、式の監査容易性を優先した。代替案 (scikit-learn 追加) は Robust 置換 campaign で corpus 規模が増えた場合に再検討する。
 ---
 
 *関連文書: `documents/research/related-work.md` (採用根拠)、`documents/design/experiment-protocol.md` (実験運用)、`documents/design/evaluation.md` (指標・ベースライン)、`documents/plans/implementation-plan.md` (Phase 1 以降のタスク分解)。*

@@ -13,10 +13,15 @@ from . import DEFAULT_VOLUME, __version__
 from .doctor import collect_report, exit_code_for
 
 CORPUS_DIRNAME = "corpus"
+BENCHMARK_DIRNAME = "benchmark"
 
 
 def default_corpus_root(volume: str = DEFAULT_VOLUME) -> str:
     return str(Path(volume) / CORPUS_DIRNAME)
+
+
+def default_benchmark_root(volume: str = DEFAULT_VOLUME) -> str:
+    return str(Path(volume) / BENCHMARK_DIRNAME)
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -87,6 +92,63 @@ def build_parser() -> argparse.ArgumentParser:
                      choices=("attrs", "match", "boolean", "text",
                               "stability", "all"),
                      default="all")
+    bench = sub.add_parser(
+        "benchmark",
+        help="Phase 2 fallback benchmark (corpus/coverage/run/report).",
+    )
+    bench_sub = bench.add_subparsers(dest="benchmark_command", required=True)
+    bmk = bench_sub.add_parser(
+        "make-corpus",
+        help="Generate the deterministic fallback corpus + qrels.",
+    )
+    bmk.add_argument("--root", default=default_benchmark_root(),
+                     help="Benchmark root (default: <volume>/benchmark).")
+    bmk.add_argument("--seed", type=int, default=None,
+                     help="Corpus seed (default: BENCHMARK_SEED).")
+    bmk.add_argument("--members",
+                     default="datasets/benchmark_fallback_members.json")
+    bmk.add_argument("--qrels-dev",
+                     default="datasets/benchmark_fallback_qrels_dev.json")
+    bmk.add_argument("--qrels-test",
+                     default="datasets/benchmark_fallback_qrels_test.json")
+    bcov = bench_sub.add_parser(
+        "coverage",
+        help="Poll mdfind until benchmark coverage converges or timeout.",
+    )
+    bcov.add_argument("--root", default=default_benchmark_root())
+    bcov.add_argument("--members",
+                      default="datasets/benchmark_fallback_members.json")
+    bcov.add_argument("--interval", type=float, default=5.0)
+    bcov.add_argument("--timeout", type=float, default=180.0)
+    bcov.add_argument("--out", default=None)
+    brun = bench_sub.add_parser(
+        "run",
+        help="Run baselines on one split and score them (test is sealed).",
+    )
+    brun.add_argument("--manifest",
+                      default="experiments/benchmark-fallback-2026-12-16.json")
+    brun.add_argument("--root", default=default_benchmark_root())
+    brun.add_argument("--members",
+                      default="datasets/benchmark_fallback_members.json")
+    brun.add_argument("--qrels-dev",
+                      default="datasets/benchmark_fallback_qrels_dev.json")
+    brun.add_argument("--qrels-test",
+                      default="datasets/benchmark_fallback_qrels_test.json")
+    brun.add_argument("--strategy", default="strategies/baseline-a.json")
+    brun.add_argument("--split", choices=("dev", "test"), default="dev")
+    brun.add_argument("--out-dir", default="results/benchmark-2026-12-16")
+    brun.add_argument("--engine", choices=("auto", "ir-measures", "stdlib"),
+                      default="auto")
+    brun.add_argument("--allow-repeat-test", action="store_true",
+                      help="Allow sealed reuse only with --repeat-reason.")
+    brun.add_argument("--repeat-reason", default="")
+    brep = bench_sub.add_parser(
+        "report",
+        help="Regenerate report.md from a saved campaign directory.",
+    )
+    brep.add_argument("--in-dir", default="results/benchmark-2026-12-16")
+    brep.add_argument("--out", default=None,
+                      help="Report path (default: <in-dir>/report.md).")
     return parser
 
 
@@ -127,6 +189,8 @@ def run(argv: list[str] | None = None) -> int:
         return exit_code_for(report)
     if args.command == "probe":
         return run_probe(args)
+    if args.command == "benchmark":
+        return run_benchmark(args)
     raise AssertionError(f"unhandled command: {args.command}")  # pragma: no cover
 
 
@@ -275,6 +339,154 @@ def run_probe_campaign(args) -> int:
     probe_mod.append_ledger(out_dir / "ledger.jsonl", ledger)
     print(f"wrote {out_dir} (coverage {coverage['coverage']:.1%})")
     return 0 if coverage["converged"] else 1
+
+
+def run_benchmark(args) -> int:
+    from . import benchmark as benchmark_mod
+    if args.benchmark_command == "make-corpus":
+        from .benchmark import (BENCHMARK_SEED, build_members, build_qrels,
+                                build_spec, qrels_hash, write_corpus)
+        seed = args.seed if args.seed is not None else BENCHMARK_SEED
+        spec = build_spec(seed)
+        write_corpus(args.root, spec["files"])
+        members = build_members(seed, spec["files"], spec["order"],
+                                spec["topics"])
+        Path(args.members).parent.mkdir(parents=True, exist_ok=True)
+        Path(args.members).write_text(
+            json.dumps(members, indent=2, ensure_ascii=False) + "\n",
+            encoding="utf-8")
+        qrels = build_qrels(spec["topics"],
+                            {"dev": benchmark_mod.DEV_TOPICS,
+                             "test": benchmark_mod.TEST_TOPICS})
+        for split, path in (("dev", args.qrels_dev), ("test", args.qrels_test)):
+            Path(path).parent.mkdir(parents=True, exist_ok=True)
+            Path(path).write_text(
+                json.dumps(qrels[split], indent=2, ensure_ascii=False) + "\n",
+                encoding="utf-8")
+        print(json.dumps({
+            "root": args.root, "seed": seed,
+            "spec_digest": members["spec_digest"],
+            "file_count": members["file_count"],
+            "qrels_dev_sha256": qrels_hash(qrels["dev"]),
+            "qrels_test_sha256": qrels_hash(qrels["test"]),
+        }, indent=2, ensure_ascii=False))
+        return 0
+    if args.benchmark_command == "coverage":
+        from . import probe as probe_mod
+        # Benchmark members share the probe member-table shape
+        # ({files: [{relpath, coverage_token}]}), so the frozen T1 coverage
+        # procedure applies unchanged.
+        raw = json.loads(Path(args.members).read_text(encoding="utf-8"))
+        members = {"files": raw["files"]}
+        result = probe_mod.measure_coverage(
+            args.root, members,
+            interval_s=args.interval, timeout_s=args.timeout)
+        text = json.dumps(result, indent=2, ensure_ascii=False)
+        if args.out:
+            Path(args.out).parent.mkdir(parents=True, exist_ok=True)
+            Path(args.out).write_text(text + "\n", encoding="utf-8")
+        print(text)
+        return 0 if result["converged"] else 1
+    if args.benchmark_command == "run":
+        return run_benchmark_campaign(args)
+    if args.benchmark_command == "report":
+        return regenerate_report(args)
+    raise AssertionError(
+        f"unhandled benchmark command: {args.benchmark_command}")
+
+
+def _os_build() -> str:
+    try:
+        build = subprocess.run(
+            ["sw_vers", "-buildVersion"],
+            capture_output=True, text=True, timeout=10,
+        )
+        if build.returncode == 0 and build.stdout.strip():
+            return build.stdout.strip()
+    except (OSError, subprocess.SubprocessError):
+        pass
+    return "unknown"
+
+
+def run_benchmark_campaign(args) -> int:
+    from . import benchmark as benchmark_mod
+    from . import report as report_mod
+    manifest = json.loads(Path(args.manifest).read_text(encoding="utf-8"))
+    strategy = json.loads(Path(args.strategy).read_text(encoding="utf-8"))
+    qrels_path = args.qrels_test if args.split == "test" else args.qrels_dev
+    split_qrels = json.loads(Path(qrels_path).read_text(encoding="utf-8"))
+    members = json.loads(Path(args.members).read_text(encoding="utf-8"))
+    engine = {"auto": None, "ir-measures": True, "stdlib": False}[args.engine]
+    try:
+        result = benchmark_mod.run_campaign(
+            campaign_manifest=manifest, corpus_root=args.root,
+            split_qrels=split_qrels, split=args.split, strategy_a=strategy,
+            out_dir=args.out_dir, members=members,
+            allow_repeat_test=args.allow_repeat_test,
+            repeat_reason=args.repeat_reason, use_ir_measures=engine)
+    except benchmark_mod.SealedReuseError as exc:
+        print(f"sealed-guard: {exc}")
+        return 2
+    except benchmark_mod.QrelsMismatchError as exc:
+        print(f"qrels-mismatch: {exc}")
+        return 2
+    out_path = Path(args.out_dir)
+    dev_result, test_result = None, None
+    for name in ("dev", "test"):
+        path = out_path / f"{name}.json"
+        if path.exists():
+            data = json.loads(path.read_text(encoding="utf-8"))
+            if name == "dev":
+                dev_result = data
+            else:
+                test_result = data
+    meta = benchmark_mod.build_report_meta(
+        manifest, dev_result, test_result, os_build=_os_build(),
+        sealed_runs=benchmark_mod.sealed_run_count(out_path))
+    (out_path / "meta.json").write_text(
+        json.dumps(meta, indent=2, ensure_ascii=False) + "\n",
+        encoding="utf-8")
+    report = report_mod.generate_report(
+        dev_results=dev_result, test_results=test_result, meta=meta,
+        k=int(manifest.get("k", 100)))
+    (out_path / "report.md").write_text(report["markdown"], encoding="utf-8")
+    print(json.dumps({
+        "split": args.split,
+        "out_dir": str(out_path),
+        "snapshot_match": result["snapshot_match"],
+        "coverage": result["coverage"],
+        "scores": {name: score["aggregate"]
+                    for name, score in result["scores"].items()},
+        "warnings": report["warnings"],
+    }, indent=2, ensure_ascii=False))
+    if not result["snapshot_match"]:
+        return 2
+    return 0
+
+
+def regenerate_report(args) -> int:
+    from . import report as report_mod
+    in_dir = Path(args.in_dir)
+    dev_result, test_result, meta = None, None, {}
+    dev_path, test_path = in_dir / "dev.json", in_dir / "test.json"
+    if dev_path.exists():
+        dev_result = json.loads(dev_path.read_text(encoding="utf-8"))
+    if test_path.exists():
+        test_result = json.loads(test_path.read_text(encoding="utf-8"))
+    meta_path = in_dir / "meta.json"
+    if meta_path.exists():
+        meta = json.loads(meta_path.read_text(encoding="utf-8"))
+    k = 100
+    for res in (dev_result, test_result):
+        if res and res.get("k"):
+            k = int(res["k"])
+    report = report_mod.generate_report(
+        dev_results=dev_result, test_results=test_result, meta=meta, k=k)
+    out = Path(args.out) if args.out else in_dir / "report.md"
+    out.write_text(report["markdown"], encoding="utf-8")
+    print(json.dumps({"out": str(out), "warnings": report["warnings"]},
+                     indent=2, ensure_ascii=False))
+    return 0
 
 
 def main(argv: list[str] | None = None) -> None:

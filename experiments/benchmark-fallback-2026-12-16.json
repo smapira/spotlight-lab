@@ -1,0 +1,52 @@
+{
+  "campaign": "benchmark-fallback-2026-12-16",
+  "date": "2026-12-16",
+  "description": "T2 fallback benchmark campaign (T2-01..T2-04). Deterministic synthetic document-to-document corpus (benchmark-fallback-v1, seed 20261217) with frozen topic-unit dev/test splits. Robust04 replacement is a separate campaign (datasets/robust04_manifest.json, pending-entity); never mixed.",
+  "corpus_version": "benchmark-fallback-v1",
+  "seed": 20261217,
+  "volume": "/Volumes/SpotlightLab",
+  "corpus_root": "/Volumes/SpotlightLab/benchmark",
+  "members": "datasets/benchmark_fallback_members.json",
+  "acquisition": {
+    "fallback": "uv run spotlight-lab benchmark make-corpus [--seed 20261217] (datasets/make_benchmark_corpus.py)。合成のため agreement 不要。再生成で byte-identical。",
+    "robust": "datasets/prepare_robust04.py + datasets/robust04_manifest.json (2026-12-16 時点 pending-entity: NIST agreement が必要でこの環境には不在)。入手後は別 campaign として置換し、本 campaign と混ぜない。",
+    "kaseifu_gate": "Kaseifu 導出文書は未入手 (robust04_manifest.json の kaseifu_gate)。入手 or 再導出の文書化が残課題。"
+  },  "expected_snapshot": "cf39e80d5a306fee",
+  "qrels_dev": "datasets/benchmark_fallback_qrels_dev.json",
+  "qrels_test": "datasets/benchmark_fallback_qrels_test.json",
+  "qrels_dev_sha256": "4f55aea259aac9a2",
+  "qrels_test_sha256": "38b9bfd42533ee0f",
+  "splits": {
+    "dev": ["FB-EN-01", "FB-EN-02", "FB-EN-03", "FB-EN-04", "FB-EN-05", "FB-EN-06", "FB-EN-09", "FB-JA-01"],
+    "test": ["FB-EN-07", "FB-EN-08", "FB-EN-10", "FB-JA-02"]
+  },
+  "split_note": "topic 単位・事前凍結。dev 8 (EN easy x6 + EN hard x1 + JA easy x1)、test 4 (EN easy x2 + EN hard x1 + JA hard x1)。",
+  "k": 100,
+  "rel_threshold": 1,
+  "measures": ["Hit@1", "Hit@10", "Hit@100", "Recall@100", "MRR@100", "nDCG@100", "Judged@100"],
+  "ir_measures_map": {"Hit@1": "Success@1", "Hit@10": "Success@10", "Hit@100": "Success@100", "Recall@100": "R@100", "MRR@100": "RR@100", "nDCG@100": "nDCG@100", "Judged@100": "Judged@100 (recomputed from unthresholded qrels so explicit grade-0 counts as judged)"},
+  "metric_engine": "ir_measures>=0.4.1 (uv sync --extra eval); stdlib fallback with verified-identical definitions when unavailable",
+  "primary": "Hit@100",
+  "tiebreak": ["MRR@100", "lower mean latency"],
+  "budgets": {
+    "max_queries_per_topic": 1,
+    "query_timeout_s": 30,
+    "max_cost_per_topic": 0.0
+  },
+  "required_coverage": 1.0,
+  "coverage_interval_s": 5,
+  "coverage_timeout_s": 180,
+  "fusion": "concat-dedup-first",
+  "unjudged_policy": "report-only",
+  "adapter": "mdfind -onlyin CLI (Spotlight baseline only; bm25/tfidf-stdlib are in-process over full body text)",
+  "strategy_a": "strategies/baseline-a.json",
+  "baselines": {
+    "spotlight-a": "frozen strategy A: filename tokens, kMDItemFSName, OR, max_terms 3, max_queries 1. Development + sealed fixed value; keep even if beaten.",
+    "bm25": "stdlib Okapi BM25 (k1=1.2, b=0.75) over full body text (reference.py). External reference; different information/index/compute from Spotlight.",
+    "tfidf": "stdlib TF-IDF cosine over full body text (reference.py). External reference; same caveat as bm25."
+  },
+  "sealed_policy": "test split runs once (this campaign: frozen-baseline recording). Reuse refused without explicit --allow-repeat-test + recorded reason (sealed_runs.jsonl).",
+  "limitations": "フォールバック corpus は 56 文書・12 topic の小規模合成のため Hit@100 が飽和しやすく、識別力は Robust 実体 (別 campaign) に譲る。本 campaign の価値は評価パイプラインの凍結・固定ベースライン値の記録・report 雛形の固定にある。",
+  "prohibited": ["reindex (mdutil -E / mdimport 誘発操作)", "research volume 外への書込み・探索", "probe corpus (/Volumes/SpotlightLab/corpus) への変更", "report への README 歴史値の転用", "sealed test の繰り返し利用"],
+  "gate": "G2 (人間レビュー): 本 manifest + evaluator + baselines + report 雛形が揃い、主指標・tie-break・制約・dev/test が凍結されていること"
+}

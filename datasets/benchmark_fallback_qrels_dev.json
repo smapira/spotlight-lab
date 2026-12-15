@@ -1,0 +1,81 @@
+{
+  "FB-EN-01": {
+    "source": "bmk-en-01-harbor-invoice-src.txt",
+    "lang": "en",
+    "difficulty": "easy-filename-overlap",
+    "relevant": {
+      "bmk-en-01-harbor-invoice-rel-a.txt": 1,
+      "bmk-en-01-harbor-invoice-rel-b.txt": 1,
+      "bmk-en-01-harbor-invoice-rel-c.txt": 1
+    }
+  },
+  "FB-EN-02": {
+    "source": "bmk-en-02-lighthouse-repair-src.txt",
+    "lang": "en",
+    "difficulty": "easy-filename-overlap",
+    "relevant": {
+      "bmk-en-02-lighthouse-repair-rel-a.txt": 1,
+      "bmk-en-02-lighthouse-repair-rel-b.txt": 1,
+      "bmk-en-02-lighthouse-repair-rel-c.txt": 1
+    }
+  },
+  "FB-EN-03": {
+    "source": "bmk-en-03-orchard-ledger-src.txt",
+    "lang": "en",
+    "difficulty": "easy-filename-overlap",
+    "relevant": {
+      "bmk-en-03-orchard-ledger-rel-a.txt": 1,
+      "bmk-en-03-orchard-ledger-rel-b.txt": 1,
+      "bmk-en-03-orchard-ledger-rel-c.txt": 1
+    }
+  },
+  "FB-EN-04": {
+    "source": "bmk-en-04-ferry-schedule-src.txt",
+    "lang": "en",
+    "difficulty": "easy-filename-overlap",
+    "relevant": {
+      "bmk-en-04-ferry-schedule-rel-a.txt": 1,
+      "bmk-en-04-ferry-schedule-rel-b.txt": 1,
+      "bmk-en-04-ferry-schedule-rel-c.txt": 1
+    }
+  },
+  "FB-EN-05": {
+    "source": "bmk-en-05-glacier-survey-src.txt",
+    "lang": "en",
+    "difficulty": "easy-filename-overlap",
+    "relevant": {
+      "bmk-en-05-glacier-survey-rel-a.txt": 1,
+      "bmk-en-05-glacier-survey-rel-b.txt": 1,
+      "bmk-en-05-glacier-survey-rel-c.txt": 1
+    }
+  },
+  "FB-EN-06": {
+    "source": "bmk-en-06-copper-archive-src.txt",
+    "lang": "en",
+    "difficulty": "easy-filename-overlap",
+    "relevant": {
+      "bmk-en-06-copper-archive-rel-a.txt": 1,
+      "bmk-en-06-copper-archive-rel-b.txt": 1,
+      "bmk-en-06-copper-archive-rel-c.txt": 1
+    }
+  },
+  "FB-EN-09": {
+    "source": "bmk-en-09-quay-receipt-src.txt",
+    "lang": "en",
+    "difficulty": "hard-filename-mismatch",
+    "relevant": {
+      "dockside-invoice-entry-a.txt": 1,
+      "dockside-invoice-entry-b.txt": 1,
+      "dockside-invoice-entry-c.txt": 1
+    }
+  },
+  "FB-JA-01": {
+    "source": "bmk-ja-01-seikyu-請求書-src.txt",
+    "lang": "ja",
+    "difficulty": "easy-filename-overlap",
+    "relevant": {
+      "bmk-ja-01-seikyu-請求書-rel-a.txt": 1,
+      "bmk-ja-01-seikyu-請求書-rel-b.txt": 1
+    }
+  }
+}

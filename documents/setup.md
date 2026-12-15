@@ -117,3 +117,45 @@ uv run spotlight-lab probe run --out-dir results/probe-YYYY-MM-DD --repeats 10
   (2026-12-16 の別途試験では約 2–3s、事前確認では 12–15s)。
   coverage poll の既定 (interval 5s / timeout 180s) は保守的なまま据え置く。
 - 禁止: `mdutil -E` 等の reindex 操作、volume 外への書込み・探索。
+
+## 7. フォールバック benchmark の手順 (T2)
+
+> 実績日: 2026-12-16。TREC Robust04 実体は NIST agreement が必要でこの環境にはないため、決定論的合成の別 campaign (`benchmark-fallback-v1`) で先行する。Robust 置換は別 campaign とし、混ぜない。
+
+### 7.1 評価用 extra の使い方
+
+```bash
+# 指標計算の委譲先 ir-measures を入れる場合のみ (通常は不要)
+uv sync --extra eval --frozen
+
+# 通常に戻す (既定 env は dependency-free のまま)
+uv sync --frozen
+```
+
+- `eval` extra の現内容: `ir-measures>=0.4.1` のみ。T2 で scikit-learn 等の追加は見送った (理由: Java 不可のため PyTerrier 経路が動かず、56 文書の参照系に重い依存は不要。stdlib の BM25/TF-IDF (`src/spotlight_lab/reference.py`) で代替し、式・トークナイザを文書化した)。
+- テストは core 環境でも通る (委譲の差分テストのみ skip)。実 campaign の計測は eval extra 導入状態で行い、エンジン名・版を結果に記録する。
+- core (`src/spotlight_lab/`) に重い依存を入れない方針は維持する。将来の追加は `eval`/`dev` extra に限り、理由と版を記録する。
+
+### 7.2 フォールバック campaign の実行手順
+
+```bash
+# Robust 取得経路の確認 (実体不在のため exit 2 + pending-entity manifest が正常)
+uv run python datasets/prepare_robust04.py
+
+# corpus 生成 (benchmark 専用 root。probe の corpus には触れない)
+uv run spotlight-lab benchmark make-corpus
+
+# coverage 確認 (100% 未満では scored 集計に進まない)
+uv run spotlight-lab benchmark coverage
+
+# dev 実行 → sealed test (1 回のみ。2 回目はガードが拒否する)
+uv run spotlight-lab benchmark run --split dev
+uv run spotlight-lab benchmark run --split test
+
+# report 再生成 (保存済み JSON から決定論的に再作成)
+uv run spotlight-lab benchmark report --in-dir results/benchmark-2026-12-16
+```
+
+- 成果物: `datasets/benchmark_fallback_{members,qrels_dev,qrels_test}.json`、`experiments/benchmark-fallback-2026-12-16.json` (凍結 manifest)、`results/benchmark-2026-12-16/` (dev/test/coverage/meta/report/sealed_runs)。
+- 確定ポリシー (G2 レビューで凍結): 主指標 Hit@100・tie-break MRR@100→latency 低、K=100・rel=1・fusion `concat-dedup-first`・unjudged `report-only` (Judged@K を併記し、低い campaign の結論は割り引く)、予算 (max_queries 1 / timeout 30s / cost 0)、dev/test は topic 単位・事前凍結 (dev 8 / test 4)。
+- 注意: BM25/TF-IDF 参照系は Spotlight と情報・索引・計算が異なる外部参照であり、一致を前提にしない。README §1 の歴史値はベースラインに転用しない。

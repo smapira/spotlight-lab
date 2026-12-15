@@ -1,0 +1,10 @@
+{
+  "schema_version": 1,
+  "source": ["filename"],
+  "extractor": "tokens",
+  "max_terms": 3,
+  "fields": ["kMDItemFSName"],
+  "operator": "OR",
+  "max_queries": 1,
+  "_note": "Frozen strategy A baseline for the fallback benchmark campaign (T2-03). Development + sealed fixed value; keep even if beaten."
+}

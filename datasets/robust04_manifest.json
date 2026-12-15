@@ -1,0 +1,31 @@
+{
+  "dataset": "TREC Robust04-derived document-to-document relevance",
+  "successor": "disks45/nocr/trec-robust-2004",
+  "deprecated": "trec-robust04",
+  "successor_note": "ir_datasets で trec-robust04 は deprecated 表示。後継 disks45/nocr/trec-robust-2004 を用いる (related-work §6.1)。",
+  "expected": {
+    "docs": 528155,
+    "topics": 250
+  },
+  "status": "pending-entity",
+  "corpus_version": null,
+  "qrels_version": null,
+  "split_definition": "topic 単位・事前凍結 (Huston & Croft 2014 の 5-fold を参考に固定)。文書単位ランダム分割は禁止。",
+  "hashes": {},
+  "acquisition": [
+    "NIST TREC Disks 4/5 の利用 agreement を取得する (研究利用に限定、再配布不可)。",
+    "配布物 (FBIS/FR94/FT/LATIMES) を実行環境の ~/.ir_datasets 配下に配置する。",
+    "ir_datasets で disks45/nocr/trec-robust-2004 を読み込む (deprecated の trec-robust04 ではない)。",
+    "topics 250 件・qrels と Huston & Croft 2014 の 5-fold 定義を確認する。",
+    "Kaseifu pilot (100-input condition A) の導出文書があれば流用し、なければ再導出手順を文書化する (入手はゲート)。",
+    "制限データ本体は repo に置かず、準備スクリプト + manifest (+hash) のみ保存する。"
+  ],
+  "agreement": "TREC Disks 4/5 は NIST との agreement が必要で著作権物のため研究利用に限定。再配布不可。制限データ本体は repo に置かない。",
+  "kaseifu_gate": "Kaseifu 導出文書は未入手。入手 or 再導出の文書化がゲート。それまでは代替 manifest (benchmark-fallback-v1) の別 campaign で先行する。",
+  "local_check": {
+    "ir_datasets_importable": false,
+    "local_mirror": "/Users/bookair18/.ir_datasets",
+    "local_files": 0,
+    "present": false
+  }
+}

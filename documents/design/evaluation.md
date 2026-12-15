@@ -96,6 +96,12 @@
 2. 日本語 fixture の指標は英語 Robust と同一式で計算するが、母集団が異なるため混ぜた平均で結論しない。
 3. mdfind の timeout・打切り時の順序保証は Phase 1A で測定する。それまで latency 計測は暫定 (adapter 計測 + campaign 記録)。
 
+## 8. T2 確定 (2026-12-16, G2 レビュー待ち)
+
+- 決定 E7: 指標エンジンは `ir_measures` 委譲 (`Success@k`=`Hit@k`、`R@k`=`Recall@K`、`RR@k`=`MRR@K`、`nDCG@k`、`Judged@k`。`ir-measures` 0.4.3 で検証) とし、`rel` 閾値は委譲前に qrels 二値化で吸収する (manifest に `rel_threshold: 1` を記録)。不在時は定義一致の stdlib fallback (200 件のランダム差分テストで検証)。採用理由: 版差による `rel` パラメータ差異を manifest 側で吸収し、再現性をエンジン版に依存させない。nDCG の gain は linear (binary のため exp と一致)。
+- 決定 E8: E5 の「unjudged を一律不適合とみなさず」は `report-only` として運用する: 指標計算は標準通り (unjudged の gain は 0) だが、unjudged 文書に不適合ラベルを付けず、Judged@K (< 0.5 で結論割引の警告) を必須列にする。代替案 (判断済みのみで正規化) は標準定義を崩すため不採用。
+- 決定 E9: BM25/TF-IDF 参照系は stdlib 実装 (`reference.py`。式は module docstring に固定)。Java 不可のため PyTerrier 経路は不可、scikit-learn 追加は 56 文書規模に見合わないため見送り。条件差 (全文 vs Spotlight 索引) の注意書きを report に必須化した。
+
 ---
 
 *関連文書: experiment-protocol (運用・凍結・分離)、architecture (evaluator/ledger 境界)、implementation-plan (指標確定・report 雛形のタスク)。*

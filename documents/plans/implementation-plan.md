@@ -191,6 +191,35 @@ T5 (Report・export・Kaseifu 受渡し)
 - 依存: T2-02。
 - ゲート G2 (判定: 人間レビュー): T2-01–T2-04 が揃い、主指標・tie-break・制約・dev/test が凍結 manifest として tag されていること。
 
+### T2 実施記録 (2026-12-16)
+
+> 受け入れ条件の定義は §5 の通り (変更なし)。本節は T2-01–T2-04 の実施結果の記録である。
+> G2 判定は人間レビュー待ち。sealed test は固定ベースラインの記録として 1 回のみ実行した。
+
+- 実機: macOS 26.4.1 (build 25E253) / arm64、interface は `mdfind -onlyin` CLI。reindex なし。probe corpus (`/Volumes/SpotlightLab/corpus`, 35 件) には触れていない。
+- 実装ファイル (core は標準ライブラリのみ、依存追加なし):
+  - `src/spotlight_lab/evaluator.py` (固定 evaluator。`ir_measures` 委譲 + 検証済み stdlib fallback、自己除外→fusion/dedup→K 打ち切りの順、予算超過・coverage 不足・snapshot 不一致は理由付き除外/失格、unjudged は report-only + Judged@K)
+  - `src/spotlight_lab/reference.py` (stdlib BM25/TF-IDF 参照系。Java 不可のため PyTerrier ではなく軽量実装を選択。理由は後述)
+  - `src/spotlight_lab/benchmark.py` (フォールバック corpus 生成・3 ベースライン実行・campaign 編成・sealed 単回ガード)
+  - `src/spotlight_lab/report.py` (固定列順 report 生成器。Hit/Recall 区別・上限・Judged・除外率・sealed 回数・未記入警告)
+  - `src/spotlight_lab/cli.py` (`benchmark make-corpus/coverage/run/report` を追加。将来の `evaluate` は `benchmark run --split test` 経路を再利用する)
+  - `strategies/baseline-a.json` (凍結 strategy A。開発・sealed 両用の固定値)
+  - `datasets/make_benchmark_corpus.py` (フォールバック生成スクリプト)、`datasets/prepare_robust04.py` (Robust 取得手順・不在時の `pending-entity` manifest 記録)
+  - `datasets/benchmark_fallback_members.json` (56 件の独立メンバー表)、`datasets/benchmark_fallback_qrels_dev.json` (8 topics)・`_test.json` (4 topics。dev/test 物理分離)、`datasets/robust04_manifest.json` (後継 `disks45/nocr` 選択・agreement 要件。`status: pending-entity`)
+  - `experiments/benchmark-fallback-2026-12-16.json` (凍結 campaign manifest。K=100・rel=1・fusion・予算・split・hash・取得手順)
+- 結果ファイル: `results/benchmark-2026-12-16/` (`dev.json`・`test.json`・`coverage.json`・`meta.json`・`report.md`・`sealed_runs.jsonl`)
+- 検証結果:
+  - `uv run pytest` → 96 passed + 3 skipped (eval extra なしの core 環境でも同数。skip は `ir_measures` 委譲の差分テストのみ)。T0/T1 の 48 件を含む
+  - `uv sync --extra eval --frozen` / `uv sync --frozen` の両方が通り、`uv.lock` は不変 (依存追加なし)
+  - フォールバック corpus: `/Volumes/SpotlightLab/benchmark` に 56 文書・12 topics (EN 10 + JA 2、easy 8 + hard 4)。coverage 56/56 (100.0%)、初回 poll で収束。snapshot `cf39e80d5a306fee` が manifest と一致
+  - dev (8 topics): spotlight-a Hit@100 0.875 / MRR@100 0.875 / Judged@100 0.688、bm25・tfidf は Hit@100 1.0 (Judged@100 ≈ 0.05 のため結論割引の警告付き)
+  - test/sealed (4 topics, 実行回数 1): spotlight-a Hit@100 0.500 / MRR@100 0.500 / Judged@100 0.375、bm25・tfidf は Hit@100 1.0 (Judged ≈ 0.05)
+  - 指標エンジンは `ir_measures` 0.4.3 で計算し、stdlib fallback との一致を 200 件のランダム差分テストで検証済み (binary + graded→二値化、nDCG は linear gain、`Judged@K` の分母は取得件数)
+  - sealed 再実行ガードの動作を確認 (2 回目は拒否)。フォールバック決定の要点: (a) Robust 実体は NIST agreement が必要で不在のため別 campaign に分離、(b) BM25/TF-IDF は Java 不可 (doctor で `unavailable` 確認) のため stdlib 実装を選択し、scikit-learn 追加を見送った (56 文書に重い依存は不要・監査容易性優先)、(c) K=100 のまま小規模 corpus で実行したため参照系の Judged@K が低く、report に割引警告が出る (正直な記録)
+  - README 歴史値の転用なし (report 生成テストで数値の混入を検査)
+- G2 判定用の凍結案: 主指標 Hit@100・tie-break MRR@100→latency 低、K=100・rel=1・fusion `concat-dedup-first`・unjudged `report-only`、予算 (max_queries 1 / timeout 30s / cost 0)、dev/test topic 表 (manifest の splits)。凍結は G2 レビューで行う
+- 残課題: G2 人間レビュー。Robust04 実体の入手 (NIST agreement) と Kaseifu 導出文書の入手 or 再導出手順の文書化。フォールバック corpus は識別力が弱い (Hit@100 が飽和) ため、Robust 置換 campaign で再測定すること
+
 ## 6. T3 — Phase 3: Autonomous Research Loop (自動化)
 
 ### T3-01 strategy schema + compiler (allow-list・escaping・injection 防止)

@@ -1,0 +1,41 @@
+{
+  "FB-EN-07": {
+    "source": "bmk-en-07-willow-clinic-src.txt",
+    "lang": "en",
+    "difficulty": "easy-filename-overlap",
+    "relevant": {
+      "bmk-en-07-willow-clinic-rel-a.txt": 1,
+      "bmk-en-07-willow-clinic-rel-b.txt": 1,
+      "bmk-en-07-willow-clinic-rel-c.txt": 1
+    }
+  },
+  "FB-EN-08": {
+    "source": "bmk-en-08-meadow-transit-src.txt",
+    "lang": "en",
+    "difficulty": "easy-filename-overlap",
+    "relevant": {
+      "bmk-en-08-meadow-transit-rel-a.txt": 1,
+      "bmk-en-08-meadow-transit-rel-b.txt": 1,
+      "bmk-en-08-meadow-transit-rel-c.txt": 1
+    }
+  },
+  "FB-EN-10": {
+    "source": "bmk-en-10-beacon-toll-src.txt",
+    "lang": "en",
+    "difficulty": "hard-filename-mismatch",
+    "relevant": {
+      "harbor-dues-record-a.txt": 1,
+      "harbor-dues-record-b.txt": 1,
+      "harbor-dues-record-c.txt": 1
+    }
+  },
+  "FB-JA-02": {
+    "source": "bmk-ja-02-nouhin-納品-src.txt",
+    "lang": "ja",
+    "difficulty": "hard-filename-mismatch",
+    "relevant": {
+      "keihi-seisan-doc-a.txt": 1,
+      "keihi-seisan-doc-b.txt": 1
+    }
+  }
+}
