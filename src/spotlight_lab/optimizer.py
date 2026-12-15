@@ -47,8 +47,10 @@ def default_search_space() -> dict:
 
 def space_size(space: dict) -> int:
     n = 1
-    for dim in ("source", "extractor", "max_terms", "fields", "operator", "max_queries"):
-        n *= len(space[dim])
+    for dim in ("source", "extractor", "max_terms", "fields", "operator",
+                "max_queries", "rewriter"):
+        if dim in (space or {}):
+            n *= len(space[dim])
     return n
 
 
@@ -76,6 +78,13 @@ def load_campaign_config(path) -> dict:
     for dim in ("source", "extractor", "max_terms", "fields", "operator", "max_queries"):
         if dim not in space or not space[dim]:
             raise ValueError(f"search_space missing/empty dimension: {dim}")
+    # T4-01 optional dim: when present it must list known rewriter arms.
+    if "rewriter" in space:
+        if not space["rewriter"]:
+            raise ValueError("search_space 'rewriter' dimension is empty")
+        for name in space["rewriter"]:
+            if name not in compiler_mod.ALLOWED_REWRITERS:
+                raise ValueError(f"search_space unknown rewriter: {name!r}")
     # Validate every grid combo compiles (fail fast on bad space).
     combos = proposer_mod.enumerate_space(space)
     if not combos:
@@ -89,6 +98,23 @@ def _manifest_config_for(base_manifest: dict) -> evaluator_mod.ManifestConfig:
     return benchmark_mod.manifest_config(base_manifest)
 
 
+def _search_once(search_fn, root_path, query: str) -> tuple:
+    """Run one compiler-output query; return (relpaths, latency)."""
+    result = search_fn(root_path, query)
+    latency = float(getattr(result, "latency_s", 0.0))
+    rels: list = []
+    seen: set = set()
+    for abspath in getattr(result, "paths", []):
+        try:
+            rel = Path(abspath).resolve().relative_to(root_path.resolve()).as_posix()
+        except (ValueError, OSError):
+            continue
+        if rel not in seen:
+            seen.add(rel)
+            rels.append(rel)
+    return rels, latency
+
+
 def _execute_strategy(
     strategy: dict,
     *,
@@ -98,40 +124,106 @@ def _execute_strategy(
     search_fn,
     k: int,
     idf: dict | None = None,
+    pseudodoc_provider=None,
 ) -> tuple:
-    """Run one strategy over all dev topics; return (rankings, queries, latencies, errors).
+    """Run one strategy over all dev topics.
 
-    Uses only compiler output for the adapter (no direct shell). Adapter
-    exceptions become per-topic errors with empty rankings (never a crash
-    of the campaign itself).
+    Returns ``(rankings, queries, latencies, errors, num_queries,
+    expansions)``. Only compiler output reaches the adapter (no direct
+    shell). Adapter exceptions become per-topic errors with empty rankings
+    (never a campaign crash). ``LLMUnavailableError`` from the
+    pseudo-document provider propagates to the caller, which records a
+    skip (``discarded`` / ``llm-unavailable-skip``) instead of a crash.
+
+    Rewriter execution (architecture D19):
+
+    - ``none``: base terms -> one compiled query -> one search.
+    - ``prf``: base query -> initial search -> top-D accessible docs
+      (self-excluded) -> RM3-inspired expansion -> final query -> final
+      search (2 queries; the evaluated ranking comes from the final one).
+    - ``q2d-distill`` / ``q2d-naive``: pseudo-doc -> distilled / naive
+      terms appended to base terms -> one search.
     """
     from . import features as features_mod
+    from . import rewriters as rewriters_mod
 
     root_path = Path(corpus_root)
     normalized = compiler_mod.validate_strategy(strategy)
     if idf is None:
         idf = features_mod.build_idf(corpus_texts)
+    rewriter = normalized.get("rewriter", "none")
+    params = normalized.get("rewriter_params", {}) or {}
+    provider = pseudodoc_provider
+    if rewriter in (rewriters_mod.REWRITER_Q2D_DISTILL,
+                    rewriters_mod.REWRITER_Q2D_NAIVE) and provider is None:
+        provider = rewriters_mod.create_pseudodoc_provider("stub")
     rankings: dict = {}
     queries: dict = {}
     latencies: dict = {}
     errors: dict = {}
-    num_queries = normalized["max_queries"]
+    num_queries: dict = {}
+    expansions: dict = {}
     for topic_id, info in dev_qrels.items():
         source = info["source"]
         try:
+            gen_started = time.monotonic()
             terms = features_mod.extract_terms(strategy, source, corpus_texts, idf=idf)
-            compiled = compiler_mod.compile_strategy(strategy, terms)
+            base_terms = list(terms[:normalized["max_terms"]])
+            expansion_terms: list = []
+            final_terms = list(base_terms)
+            feedback_docs: list = []
+            pseudo_model = ""
+            pseudo_digest = ""
+            n_searches = 0
+            if rewriter == rewriters_mod.REWRITER_PRF:
+                base_compiled = compiler_mod.compile_strategy(strategy, base_terms)
+                initial_ranking: list = []
+                for query in base_compiled:
+                    rels, latency = _search_once(search_fn, root_path, query)
+                    n_searches += 1
+                    latencies[topic_id] = latencies.get(topic_id, 0.0) + latency
+                    for rel in rels:
+                        if rel != source and rel not in initial_ranking:
+                            initial_ranking.append(rel)
+                want_docs = int(params.get("feedback_docs", 3))
+                for rel in initial_ranking:
+                    if rel in (corpus_texts or {}) and rel not in feedback_docs:
+                        feedback_docs.append(rel)
+                    if len(feedback_docs) >= want_docs:
+                        break
+                expansion_terms = rewriters_mod.prf_expansion_terms(
+                    base_terms,
+                    [corpus_texts[r] for r in feedback_docs],
+                    idf, int(params.get("expansion_terms", 3)))
+                for term in expansion_terms:
+                    if term not in final_terms:
+                        final_terms.append(term)
+            elif rewriter in (rewriters_mod.REWRITER_Q2D_DISTILL,
+                              rewriters_mod.REWRITER_Q2D_NAIVE):
+                generated = provider.generate(source, (corpus_texts or {}).get(source, ""))
+                pseudo_model = generated["model"]
+                pseudo_digest = generated["digest"]
+                want_terms = int(params.get("expansion_terms", 3))
+                if rewriter == rewriters_mod.REWRITER_Q2D_DISTILL:
+                    expansion_terms = rewriters_mod.distill_terms(
+                        generated["text"], idf, want_terms)
+                else:
+                    expansion_terms = rewriters_mod.naive_terms(
+                        generated["text"], want_terms)
+                for term in expansion_terms:
+                    if term not in final_terms:
+                        final_terms.append(term)
+            gen_s = time.monotonic() - gen_started
+            final_strategy = dict(normalized, max_terms=max(1, len(final_terms)) or 1)
+            compiled = compiler_mod.compile_strategy(final_strategy, final_terms)
             per_topic_ranking: list = []
             seen: set = set()
             latency = 0.0
             for query in compiled:
-                result = search_fn(root_path, query)
-                latency += float(getattr(result, "latency_s", 0.0))
-                for abspath in getattr(result, "paths", []):
-                    try:
-                        rel = Path(abspath).resolve().relative_to(root_path.resolve()).as_posix()
-                    except (ValueError, OSError):
-                        continue
+                rels, step_latency = _search_once(search_fn, root_path, query)
+                n_searches += 1
+                latency += step_latency
+                for rel in rels:
                     if rel not in seen:
                         seen.add(rel)
                         per_topic_ranking.append(rel)
@@ -139,15 +231,30 @@ def _execute_strategy(
             prepared = evaluator_mod.prepare_ranking(per_topic_ranking, source, k)
             rankings[topic_id] = prepared["ranking"]
             queries[topic_id] = compiled
-            latencies[topic_id] = latency
+            latencies[topic_id] = latencies.get(topic_id, 0.0) + latency + gen_s
             errors[topic_id] = ""
-            _ = num_queries  # per-topic query count is len(compiled); checked by evaluator
+            num_queries[topic_id] = n_searches
+            expansions[topic_id] = {
+                "rewriter": rewriter,
+                "rewriter_params": dict(params),
+                "base_terms": base_terms,
+                "expansion_terms": expansion_terms,
+                "final_terms": final_terms,
+                "feedback_docs": feedback_docs,
+                "pseudo_model": pseudo_model,
+                "pseudo_digest": pseudo_digest,
+                "num_queries": n_searches,
+            }
         except Exception as exc:  # defensive: per-topic crash, not campaign crash
+            if isinstance(exc, rewriters_mod.LLMUnavailableError):
+                raise
             rankings[topic_id] = []
             queries[topic_id] = []
             latencies[topic_id] = 0.0
             errors[topic_id] = f"{type(exc).__name__}: {exc}"
-    return rankings, queries, latencies, errors
+            num_queries[topic_id] = 0
+            expansions[topic_id] = {"rewriter": rewriter, "error": errors[topic_id]}
+    return rankings, queries, latencies, errors, num_queries, expansions
 
 
 def _score_rankings(
@@ -159,6 +266,7 @@ def _score_rankings(
     corpus_snapshot: str,
     coverage: float,
     use_ir_measures,
+    num_queries: dict | None = None,
 ) -> dict:
     from . import benchmark as benchmark_mod
 
@@ -172,7 +280,7 @@ def _score_rankings(
             source_doc=sources[tid],
             latency_s=float(latencies.get(tid, 0.0)),
             cost=0.0,
-            num_queries=1,
+            num_queries=int((num_queries or {}).get(tid, 1)),
         )
         for tid in dev_qrels
     )
@@ -220,6 +328,7 @@ def run_campaign(
     ``report.md`` on freeze. Returns the summary dict.
     """
     from . import features as features_mod
+    from . import rewriters as rewriters_mod
 
     if optimize_config.get("split") != "dev":
         raise ValueError("optimizer runs on dev only")
@@ -260,18 +369,27 @@ def run_campaign(
         proposer_name, seed=int(optimize_config.get("seed", seed)),
         remote_enabled=remote_enabled,
     )
+    # T4-01: the pseudo-doc provider follows the same opt-in flag as the
+    # proposer. Default stub executes q2d arms deterministically (offline
+    # path validation); --remote-enabled selects the remote provider, which
+    # raises LLMUnavailableError when unusable so those arms skip cleanly.
+    pseudodoc_provider = rewriters_mod.create_pseudodoc_provider(
+        "remote" if remote_enabled else "stub",
+        remote_enabled=remote_enabled,
+    )
     stop_reason = ""
     trials_executed_this_run = 0
 
     # Baseline anchor when the ledger is empty.
     if not rows:
-        rankings, queries, latencies, errors = _execute_strategy(
+        rankings, queries, latencies, errors, per_topic_queries, expansions = _execute_strategy(
             baseline_norm, dev_qrels=dev_qrels, corpus_texts=corpus_texts,
-            corpus_root=corpus_root, search_fn=search_fn, k=k, idf=idf)
+            corpus_root=corpus_root, search_fn=search_fn, k=k, idf=idf,
+            pseudodoc_provider=pseudodoc_provider)
         scored = _score_rankings(
             rankings, latencies, dev_qrels, base_manifest,
             corpus_snapshot=corpus_snapshot, coverage=coverage,
-            use_ir_measures=use_ir_measures)
+            use_ir_measures=use_ir_measures, num_queries=per_topic_queries)
         entry = {
             "trial_id": 0,
             "timestamp": datetime.datetime.now(datetime.timezone.utc).isoformat(),
@@ -291,6 +409,7 @@ def run_campaign(
             "adapter": base_manifest.get("adapter", "mdfind -onlyin CLI"),
             "queries": queries,
             "outputs_ref": ledger_mod.to_outputs_ref(rankings),
+            "expansion": expansions,
             "metrics": {"aggregate": scored.get("aggregate", {}), "n_scored": scored.get("n_scored"),
                         "n_excluded_or_disqualified": scored.get("n_excluded_or_disqualified"),
                         "exclusions_by_reason": scored.get("exclusions_by_reason", {}),
@@ -371,18 +490,36 @@ def run_campaign(
             cost_total += float(proposal.cost)
             trial_index += 1
             continue
-        # Execute under the same budget (adapter failures -> crashed row).
+        # Execute under the same budget (adapter failures -> crashed row;
+        # LLM-gated arms without a usable provider -> discarded skip row).
         try:
-            rankings, queries, latencies, errors = _execute_strategy(
+            rankings, queries, latencies, errors, per_topic_queries, expansions = _execute_strategy(
                 normalized, dev_qrels=dev_qrels, corpus_texts=corpus_texts,
-                corpus_root=corpus_root, search_fn=search_fn, k=k, idf=idf)
+                corpus_root=corpus_root, search_fn=search_fn, k=k, idf=idf,
+                pseudodoc_provider=pseudodoc_provider)
             if any(errors.values()):
                 first_err = next(v for v in errors.values() if v)
                 raise RuntimeError(f"adapter-failure: {first_err}")
             scored = _score_rankings(
                 rankings, latencies, dev_qrels, base_manifest,
                 corpus_snapshot=corpus_snapshot, coverage=coverage,
-                use_ir_measures=use_ir_measures)
+                use_ir_measures=use_ir_measures, num_queries=per_topic_queries)
+        except rewriters_mod.LLMUnavailableError as exc:
+            entry = _discard_entry(
+                trial_index, best_trial, budgets, os_build, coverage, base_manifest,
+                corpus_snapshot, dev_qrels, qrels_sha256,
+                hypothesis=proposal.hypothesis,
+                reason=f"llm-unavailable-skip: {exc}",
+                model=proposal.model, model_version=proposal.model_version,
+                prompt_hash=proposal.prompt_hash, tokens=proposal.tokens,
+                cost=float(proposal.cost),
+                strategy=normalized, strategy_hash=digest)
+            ledger_mod.append_trial(ledger_path, entry)
+            rows.append(entry)
+            tried.add(digest)
+            cost_total += float(proposal.cost)
+            trial_index += 1
+            continue
         except Exception as exc:
             entry = {
                 "trial_id": trial_index,
@@ -448,6 +585,7 @@ def run_campaign(
             "adapter": base_manifest.get("adapter", "mdfind -onlyin CLI"),
             "queries": queries,
             "outputs_ref": ledger_mod.to_outputs_ref(rankings),
+            "expansion": expansions,
             "metrics": {"aggregate": scored.get("aggregate", {}), "n_scored": scored.get("n_scored"),
                         "n_excluded_or_disqualified": scored.get("n_excluded_or_disqualified"),
                         "exclusions_by_reason": scored.get("exclusions_by_reason", {}),
@@ -507,6 +645,15 @@ def run_campaign(
     }
     _write_freeze_files(out_path, optimize_config, base_manifest, summary_out, os_build,
                         corpus_snapshot, qrels_sha256, coverage)
+    # T4-01: campaigns whose space carries the ``rewriter`` dim are contrast
+    # experiments — freeze the arm comparison table alongside the ledger.
+    if "rewriter" in (optimize_config.get("search_space") or {}):
+        from . import contrast as contrast_mod
+
+        k_contrast = int(base_manifest.get("k", evaluator_mod.DEFAULT_K))
+        contrast_mod.write_contrast(
+            out_path, rows, dev_qrels, k=k_contrast,
+            campaign=str(optimize_config.get("campaign", "")))
     return summary_out
 
 

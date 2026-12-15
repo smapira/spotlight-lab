@@ -1,0 +1,51 @@
+{
+  "campaign": "optimization-t4-2026-12-16",
+  "date": "2026-12-16",
+  "description": "T4-01 contrast campaign (dev only): T3-best deterministic anchor vs PRF-inspired vs query2doc-inspired (distill/naive) arms under one frozen budget and one metric set. New campaign branch per protocol P2; the T2 manifest is untouched.",
+  "corpus_version": "benchmark-fallback-v1",
+  "seed": 20261217,
+  "volume": "/Volumes/SpotlightLab",
+  "corpus_root": "/Volumes/SpotlightLab/benchmark",
+  "members": "datasets/benchmark_fallback_members.json",
+  "expected_snapshot": "cf39e80d5a306fee",
+  "qrels_dev": "datasets/benchmark_fallback_qrels_dev.json",
+  "qrels_test": "datasets/benchmark_fallback_qrels_test.json",
+  "qrels_dev_sha256": "4f55aea259aac9a2",
+  "qrels_test_sha256": "38b9bfd42533ee0f",
+  "splits": {
+    "dev": ["FB-EN-01", "FB-EN-02", "FB-EN-03", "FB-EN-04", "FB-EN-05", "FB-EN-06", "FB-EN-09", "FB-JA-01"],
+    "test": ["FB-EN-07", "FB-EN-08", "FB-EN-10", "FB-JA-02"]
+  },
+  "split_note": "topic 単位・事前凍結 (T2 と同一)。本 campaign が使うのは dev のみ。sealed test は実行しない (sealed_runs.jsonl 不変)。",
+  "k": 100,
+  "rel_threshold": 1,
+  "measures": ["Hit@1", "Hit@10", "Hit@100", "Recall@100", "MRR@100", "nDCG@100", "Judged@100"],
+  "primary": "Hit@100",
+  "tiebreak": ["MRR@100", "lower mean latency"],
+  "budgets": {
+    "max_queries_per_topic": 2,
+    "query_timeout_s": 30,
+    "max_cost_per_topic": 0.0
+  },
+  "budget_note": "T2 (上限 1) からの変更ではなく、新規 campaign 分岐 (protocol P2) としての凍結値。PRF-inspired arm は feedback + final の 2 round を要するため上限 2 が必要。全 arm が同一上限・同一 K・同一 timeout/cost で評価され、実績クエリ数・latency・cost は arm 別に記録する (contrast.json)。anchor (rewriter none) は 1 query のまま。",
+  "required_coverage": 1.0,
+  "coverage_interval_s": 5,
+  "coverage_timeout_s": 180,
+  "fusion": "concat-dedup-first",
+  "unjudged_policy": "report-only",
+  "adapter": "mdfind -onlyin CLI",
+  "anchor_strategy": "strategies/optimize-fallback-dev-2026-12-16-grid-best.json",
+  "anchor_note": "T3 grid best (filename/tokens/3/FSName+TextContent/AND, dev Hit@100 1.0 / MRR@100 0.9)。optimizer trial 0 に据える。baseline-a.json は残す。",
+  "arms": ["prf", "q2d-distill", "q2d-naive"],
+  "rewriter_params": {
+    "prf": {"feedback_docs": 3, "expansion_terms": 3},
+    "q2d-distill": {"expansion_terms": 3},
+    "q2d-naive": {"expansion_terms": 3},
+    "note": "strategy 既定値と同一 (compiler REWRITER_PARAM_SPECS)。本 campaign では strategy 側で変えず固定。"
+  },
+  "pseudo_doc_provider": "stub (deterministic, offline, zero cost). remote は明示 opt-in のみ。実 LLM 効果は本 campaign では未測定。",
+  "sealed_policy": "sealed test は実行しない。T5 の最終評価に回す。",
+  "limitations": "フォールバック corpus は 56 文書・12 topic の小規模合成のため dev Hit@100 が飽和しやすい (T3 で 1.0 到達)。T4 の主眼は Hit 超過ではなく、効果・latency・cost の対照と RQ4 の種 (日本語差分) の記録にある。PRF scoring は RM3-inspired であり exact RM3 等価は主張しない。",
+  "prohibited": ["reindex (mdutil -E / mdimport 誘発操作)", "research volume 外への書込み・探索", "probe/benchmark corpus への変更", "sealed test の実行", "T2 manifest・evaluator・qrels の変更"],
+  "gate": "G4 (人間): 本 campaign の結果で LLM 拡張の有効性・cost 両立を見込める場合のみ DSPy/MIPRO へ。見込めなければ見送り理由を T5 に記録する。"
+}

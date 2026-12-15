@@ -306,6 +306,25 @@ T5 (Report・export・Kaseifu 受渡し)
   - [ ] 自作ベイズ最適化を持ち込まず、DSPy の版・optuna 有無が再現メタにある。
 - 依存: T4-01 の効果確認。ゲート G4 (判定: 人間): 効果・cost の両立が見込める場合のみ実施。見込めなければ実施せず、理由を T5 に記録する。
 
+### T4 実施記録 (2026-12-16)
+
+- 実施: T4-01 対照実験を完走 (dev のみ。sealed test は未実行。`results/benchmark-2026-12-16/sealed_runs.jsonl` は 1 のまま)。T4-02 は G4 未達のため不実施 (導入なし)。
+- 成果物:
+  - campaign: `results/optimization-2026-12-16/` (`ledger.jsonl` 4 行 = anchor + 3 arms、`summary.json`、`best.json`、`manifest.json`、`report.md`、`coverage.json`、`contrast.json`、`contrast.md`、`g4-decision.json`)
+  - 凍結条件: `experiments/optimization-t4-2026-12-16.json` (新規 P2 分岐。T2 manifest は不変。`max_queries_per_topic: 2` のみ全 arm 同一上限として凍結。K=100・指標・fusion・qrels・snapshot は T2 と同一)、`configs/optimize-t4-dev-2026-12-16.json` (grid・max_trials 3・seed 固定)
+  - schema: `configs/strategy-schema-v1-t4-addendum.json` (加法的任意鍵のみ。T3 凍結ファイルは byte-identical)。実装 `src/spotlight_lab/{rewriters,contrast}.py` + `compiler/features/proposer/optimizer` 統合。設計判断は architecture D18–D21。
+  - テスト: `tests/test_rewriters.py` 13 件追加 (schema 後方互換・hash pin・PRF/stub/distill-naive・provider skip・JA 差分・RM3 表現 lint・ledger privacy)。`tests/test_strategy_schema.py` の `rewriter` 拒否 1 行のみ、未知鍵拒否の意図を保つ別鍵に置換 (計画が想定した拡張点)。
+- 実測値 (実機 macOS 26.4.1 build 25E253、coverage 1.0、snapshot `cf39e80d5a306fee`、dev 8 topics、同一 budget 上限・同一指標):
+  - trial 0 anchor (`none`, T3 grid best): Hit@100 1.0 / MRR@100 0.9 (T3 値と一致)
+  - trial 1 `q2d-distill` (stub): Hit@100 1.0 / MRR@100 **1.0** (FB-EN-01 が rank 5→1。`請求書番号` 等の希少語が効いた) → 採択 (best)
+  - trial 2 `q2d-naive` (stub): Hit@100 **0.0** (index にない marker 語 `query2doc/stub/expansion` を AND 付加→全 topic 空結果)。蒸留の価値の証拠だが、naive 崩壊の一因は stub テンプレートの人工物であり、実 LLM 素朴連結の定量化ではない。
+  - trial 3 `prf`: Hit@100 0.875 / MRR 0.875 (FB-EN-01 で feedback drift: 初回上位が非適合→拡張語で適合を除外。latency 平均 0.17s ≈ 3x。2 round の費用が表に出た)
+  - cost 全 arm 0.0、wallclock 2.3s/900s。metric engine は stdlib-fallback で完走し、凍結 ledger からの再計算で `ir_measures` 0.4.3 と 4 arm 全一致を確認 (engine parity 検証済み)。
+- 受け入れ条件の対応 (T4-01): 正常系 [x] (両系統が strategy `rewriter` 切替えのみで実行。grid 対照で実証)。異常系 [x] (remote 不可用時は `discarded`/`llm-unavailable-skip` で決定論 arm のみ完走。`test_llm_disabled_campaign_skips_q2d_and_completes` で確認)。エッジ [x] (日本語差分 3/3: FB-JA-01 が全 arm で anchor と異なる最終語。例: distill は `請求書番号` を付加。sealed の FB-JA-02 には触れていない)。exact RM3 等価の主張 [x] なし (コード・ledger・報告に等価主張なし。`test_no_exact_rm3_claim` lint で強制。本文書も「RM3-inspired」のみ)。
+- 決定論 vs LLM/stub の限界 (正直な記録): 実 LLM API は未使用 (鍵なし・v1 client 未実装) のため、実 LLM 効果は未測定。distill の勝ちは stub (source 語彙 echo) の人工物であり、LLM の証拠ではない。naive の崩壊も stub marker の人工物を含む。決定論的 PRF の結果 (0.875 + drift 事例) は実測。dev Hit@100 は anchor 時点で飽和 (1.0) しており、Hit 超過の余地がない corpus である。
+- G4 の判断 (T4-02): **未達のため DSPy/MIPRO は導入せず** (重い依存も追加せず。`pyproject.toml`/`uv.lock` 不変)。理由・残課題は `results/optimization-2026-12-16/g4-decision.json` と architecture D21 に記録し、T5 に引継ぐ。T4-02 の受入条件 4 件は該当なし (未実施のため未チェックのまま残す)。
+- 残課題 (T5 へ): 実 LLM q2d の測定 (鍵・no-body prompt 設計・provider client・cost-bearing campaign)、非飽和 split/corpus での G4 再訪、export・最終報告 (T5)。
+
 ## 8. T5 — Phase 5: Research Report (公開報告・受渡し)
 
 ### T5-01 campaign report の公開整形 (成功・失敗・限界・再現手順)

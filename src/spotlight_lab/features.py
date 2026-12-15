@@ -17,6 +17,10 @@ Extractors:
 - ``tfidf``: same candidates ranked by tf-in-source * idf-over-corpus
   (log(1+N/df)), ties keep source order. Deterministic, dependency-free.
 
+T4-01 reuse: :func:`indexable_terms` (the shared filter rule) and
+:func:`rank_by_rarity` (the shared rarity ordering) back the PRF-inspired
+and query2doc-distill expansion paths in ``rewriters.py``.
+
 Standard library only.
 """
 
@@ -45,6 +49,33 @@ def _filter_token(tok: str) -> bool:
     if len(tok) < 2 and tok.isascii():
         return False
     return True
+
+
+def indexable_terms(tokens: list[str]) -> list[str]:
+    """Dedup tokens preserving order, dropping non-indexable ones.
+
+    Same filter rule as body/filename extraction (coverage tokens, corpus
+    prefix stopwords, pure digits, single ASCII letters). Shared by the
+    T4-01 PRF and query2doc-distill paths so naive-vs-distilled contrasts
+    use one documented rule.
+    """
+    out: list[str] = []
+    for tok in tokens or ():
+        if not _filter_token(tok):
+            continue
+        if tok not in out:
+            out.append(tok)
+    return out
+
+
+def rank_by_rarity(candidates: list[str], source_counts: dict,
+                   idf: dict) -> list[str]:
+    """Rank candidates by log(1+tf) * idf; ties keep input order.
+
+    Public wrapper of the extractor's deterministic tf-idf ordering, reused
+    by PRF-inspired feedback scoring and query2doc-inspired distillation.
+    """
+    return _tfidf_rank(list(candidates), dict(source_counts), dict(idf or {}))
 
 
 def filename_candidates(filename: str) -> list[str]:

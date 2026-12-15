@@ -7,7 +7,8 @@ validated boolean shape (balanced parens, no empty clauses), budget
 limits, and literal escaping so special characters pass through
 correctly.
 
-Schema v1 (frozen, see ``configs/strategy-schema-v1.json``):
+Schema v1 (frozen, see ``configs/strategy-schema-v1.json`` + T4 addendum
+``configs/strategy-schema-v1-t4-addendum.json``):
 
 - required: ``schema_version`` (==1), ``source`` (non-empty list of
   ``filename/body/metadata/dir``), ``extractor`` (``tokens/tfidf``),
@@ -15,13 +16,25 @@ Schema v1 (frozen, see ``configs/strategy-schema-v1.json``):
   ``operator`` (``AND/OR``), ``max_queries`` (1..8).
 - optional: ``match`` (``exact/substring/prefix/suffix/raw``,
   default ``substring``), ``modifiers`` (``""/c/d/cd``,
-  default ``cd``). Strategies without them migrate to defaults, so
-  pre-extension v1 strategies re-run unchanged (T3-01 migration test).
+  default ``cd``), ``rewriter`` (``none/prf/q2d-distill/q2d-naive``,
+  default ``none``), ``rewriter_params`` (per-rewriter dict, default ``{}``).
+  Strategies without them migrate to defaults, so
+  pre-extension v1 strategies re-run unchanged (T3-01 migration test +
+  T4-01 hash-stability test).
 - ignored: ``_``-prefixed keys (e.g. ``_note`` comments).
 - rejected: any other unknown key, unknown attribute, out-of-syntax
   shape, budget excess, or unescaped raw injection — always before
   execution. The agent never shells out directly; only compiler output
   reaches the adapter.
+
+Rewriters (T4-01, architecture D18/D19): ``none`` is the identity (single
+round-trip, T1–T3 behavior byte-identical). ``prf`` adds a feedback round
+over accessible documents (RM3-inspired term scoring, claimed as inspired
+only — never as exact RM3 equivalence). ``q2d-distill`` / ``q2d-naive``
+append pseudo-document-derived terms with / without term distillation.
+Rewriting executes in the optimizer (see ``rewriters.py``); the compiler
+only validates the ``rewriter``/``rewriter_params`` declaration and
+compiles the final term list it is given.
 
 The allow-list is provisional (archive documentation based) until the
 T1-02 attribute probe confirms availability on the real machine; see
@@ -61,6 +74,23 @@ ALLOWED_EXTRACTORS = ("tokens", "tfidf")
 ALLOWED_SOURCES = ("filename", "body", "metadata", "dir")
 ALLOWED_MATCHES = ("exact", "substring", "prefix", "suffix", "raw")
 
+# T4-01 rewriter declarations (architecture D18). ``none`` is the identity
+# (T1–T3 single-round behavior). ``prf`` = PRF-inspired feedback expansion
+# over accessible documents (RM3-inspired scoring only, never claimed as
+# exact RM3 equivalence). ``q2d-distill`` / ``q2d-naive`` = query2doc-inspired
+# pseudo-document expansion with / without term distillation.
+ALLOWED_REWRITERS = ("none", "prf", "q2d-distill", "q2d-naive")
+DEFAULT_REWRITER = "none"
+# Per-rewriter validated params (architecture D18). ``feedback_docs`` bounds
+# the initial-round accessible documents used for PRF scoring;
+# ``expansion_terms`` bounds appended terms for prf and q2d-* alike.
+REWRITER_PARAM_SPECS = {
+    "none": {},
+    "prf": {"feedback_docs": (1, 8, 3), "expansion_terms": (1, 8, 3)},
+    "q2d-distill": {"expansion_terms": (1, 8, 3)},
+    "q2d-naive": {"expansion_terms": (1, 8, 3)},
+}
+
 DEFAULT_MATCH = "substring"
 DEFAULT_MODIFIERS = "cd"
 
@@ -73,7 +103,7 @@ REQUIRED_STRATEGY_KEYS = (
     "operator",
     "max_queries",
 )
-OPTIONAL_STRATEGY_KEYS = ("match", "modifiers")
+OPTIONAL_STRATEGY_KEYS = ("match", "modifiers", "rewriter", "rewriter_params")
 
 MAX_TERMS_LIMIT = 32
 MAX_QUERIES_LIMIT = 8
@@ -96,6 +126,9 @@ def describe_schema() -> dict:
         "optional": {
             "match": {"type": "str", "allowed": list(ALLOWED_MATCHES), "default": DEFAULT_MATCH},
             "modifiers": {"type": "str", "allowed": list(ALLOWED_MODIFIERS), "default": DEFAULT_MODIFIERS},
+            "rewriter": {"type": "str", "allowed": list(ALLOWED_REWRITERS), "default": DEFAULT_REWRITER},
+            "rewriter_params": {"type": "dict", "default": {},
+                                  "note": "per-rewriter keys validated by normalize_rewriter_params (see T4 addendum)"},
         },
         "ignored": {"pattern": "^_.*", "note": "underscore-prefixed keys (e.g. _note) are comments"},
         "budgets": {
@@ -290,6 +323,47 @@ def migrate_strategy(strategy: dict) -> dict:
     return validate_strategy(strategy)
 
 
+def normalize_rewriter_params(rewriter: str, params) -> dict:
+    """Validate per-rewriter params; return the default-filled form.
+
+    ``params`` must be a dict (default ``{}``). Unknown sub-keys, wrong
+    types, and out-of-range values are rejected. ``rewriter == "none"``
+    must carry no params (a non-empty dict would silently do nothing).
+    Specs live in :data:`REWRITER_PARAM_SPECS` as
+    ``{key: (minimum, maximum, default)}``.
+    """
+    if params is None:
+        params = {}
+    if not isinstance(params, dict):
+        raise CompileError(
+            f"rewriter_params は dict である必要があります: {params!r}"
+        )
+    if rewriter not in REWRITER_PARAM_SPECS:
+        raise CompileError(f"rewriter が不正です: {rewriter!r}")
+    spec = REWRITER_PARAM_SPECS[rewriter]
+    for key in params:
+        if key not in spec:
+            raise CompileError(
+                f"rewriter {rewriter!r} に未知の param は拒否します: {key!r} "
+                f"(allowed: {sorted(spec) if spec else 'none'})")
+    normalized: dict = {}
+    for key, (minimum, maximum, default) in spec.items():
+        value = params.get(key, default)
+        if (not isinstance(value, int) or isinstance(value, bool)
+                or not minimum <= value <= maximum):
+            raise CompileError(
+                f"rewriter_params[{key!r}] が範囲外です: {value!r} "
+                f"({minimum}..{maximum})"
+            )
+        normalized[key] = value
+    return normalized
+
+
+def _is_default_rewriter(normalized: dict) -> bool:
+    return (normalized.get("rewriter", DEFAULT_REWRITER) == DEFAULT_REWRITER
+            and not normalized.get("rewriter_params"))
+
+
 def check_budgets(normalized: dict, budgets: dict | None) -> None:
     """Reject a normalized strategy that exceeds campaign budgets.
 
@@ -376,6 +450,11 @@ def validate_strategy(strategy: dict, budgets: dict | None = None) -> dict:
     modifiers = strategy.get("modifiers", DEFAULT_MODIFIERS)
     if modifiers not in ALLOWED_MODIFIERS:
         raise CompileError(f"modifiers が不正です: {modifiers!r}")
+    rewriter = strategy.get("rewriter", DEFAULT_REWRITER)
+    if rewriter not in ALLOWED_REWRITERS:
+        raise CompileError(f"rewriter が不正です: {rewriter!r}")
+    rewriter_params = normalize_rewriter_params(
+        rewriter, strategy.get("rewriter_params", {}))
     normalized = {
         "schema_version": CURRENT_SCHEMA_VERSION,
         "source": source_norm,
@@ -386,6 +465,8 @@ def validate_strategy(strategy: dict, budgets: dict | None = None) -> dict:
         "max_queries": max_queries,
         "match": match,
         "modifiers": modifiers,
+        "rewriter": rewriter,
+        "rewriter_params": rewriter_params,
     }
     check_budgets(normalized, budgets)
     return normalized
@@ -417,7 +498,17 @@ def compile_strategy(strategy: dict, terms: list[str], budgets: dict | None = No
 
 
 def strategy_hash(strategy: dict) -> str:
-    """Stable hash of the normalized strategy (ledger dedup key)."""
+    """Stable hash of the normalized strategy (ledger dedup key).
+
+    T4-01 stability rule: a default rewriter (``none`` with empty params)
+    is the identity, so it is stripped from the hash input — pre-extension
+    v1 strategies keep their T1–T3 hashes byte-identical, and an explicit
+    ``rewriter: none`` hashes the same as an omitted one. Non-default
+    rewriters are included, so distinct expansion behaviors never collide.
+    """
     normalized = validate_strategy(strategy)
+    if _is_default_rewriter(normalized):
+        normalized = {k: v for k, v in normalized.items()
+                      if k not in ("rewriter", "rewriter_params")}
     canonical = json.dumps(normalized, sort_keys=True, ensure_ascii=False)
     return hashlib.sha256(canonical.encode("utf-8")).hexdigest()[:16]

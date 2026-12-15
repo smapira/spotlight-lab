@@ -227,4 +227,18 @@ spotlight-lab/
   - トレードオフ: 抽象層の保守が増えるが HTTP 薄層 + stub の最小形に留める (LangChain 等は持ち込まない)。
 ---
 
+## 9. T4 決定 (2026-12-16, Phase 4: Optimization)
+
+- 決定 D18 (schema v1 加法的拡張): 必須 7 鍵は不変。任意鍵に `rewriter` (`none/prf/q2d-distill/q2d-naive`、既定 `none`) と `rewriter_params` (rewriter 別に検証・既定充填。`none` には非空禁止) を追加した。T3 凍結ファイル (`configs/strategy-schema-v1.json`) は書換えず、差分のみ `configs/strategy-schema-v1-t4-addendum.json` に記録した。`rewriter: none` は恒等写像のため `strategy_hash` の入力から除外し、拡張前の戦略の hash・golden 出力を byte-identical に保つ (新テストで T3 hash を pin 留め)。非既定 rewriter は hash に含め、挙動の異なる戦略の衝突を防ぐ。
+  - 採用理由: T4-01 の受入条件 (両系統が `extractor`/`rewriter` 切替えのみで実行) を満たしつつ、T1–T3 の再実行可能性を崩さない唯一の形。`test_strategy_schema.py` の `rewriter` 拒否行のみ、未知鍵拒否の意図を保つ別鍵に置換した (計画が想定した拡張点)。
+  - 代替案: (a) 版上げ v2。却下理由: 旧戦略の再実行・既存 ledger との互換が崩れる。(b) rewriter を strategy 外の campaign 条件にする。却下理由: arm 切替えが config 書換になり「切替えのみで実行」に反する。
+- 決定 D19 (rewriter 実行意味・予算会計): `none` は従来の単一 round。`prf` は base 検索→上位 D 件の accessible documents (自己除外) → `Σ_d tf(w,d)·idf(w)` の RM3-inspired スコア (順位重みなし。exact RM3 等価は主張しない。式は `rewriters.py` に固定) → 上位 E 語を base に追加 → final 検索の 2 round。`q2d-distill/naive` は擬似文書→蒸留 (indexable filter + rarity 順位) / 素朴連結 (先頭 E 生トークン) の付加 → 単一検索。最終語数は `base[:max_terms] + expansion[:E]`、per-topic `num_queries` (1 or 2) を evaluator に渡し、生成時間を通話 latency に加算する。T4 campaign は P2 分岐として `max_queries_per_topic: 2` を凍結した (T2 manifest は不変。全 arm 同一上限・同一 K・同一指標)。
+  - 採用理由: PRF の feedback round を隠さず latency・query 数として表に出すことが、対照表の正直さの条件。単一 round に収める代替 (in-process 疑似 feedback) は検索器由来でなく PRF と呼べないため不採用。
+  - トレードオフ: AND 下での語追加は過剰限定の危険がある (実測で PRF 0.875・naive 0.0)。これは失敗ではなく測定対象であり、contrast 表に記録する。
+- 決定 D20 (擬似文書 provider 境界): `create_pseudodoc_provider(stub/remote)` を置き、既定 stub (決定論・無課金・無送信。`query2doc-stub` marker) で経路検証とオフライン対照を行う。remote は `--remote-enabled` + API キーの明示 opt-in のみ。不可用・未実装時は `LLMUnavailableError` を optimizer が `discarded`/`llm-unavailable-skip` に写像し、決定論 arm のみで完走する (テストで確認)。擬似文書テキストは永続化せず、語 + digest のみ ledger に載せる (privacy lint 適合)。
+  - 採用理由: D17 (proposer 抽象) の T4 版。鍵なし CI・無効環境でも完走し、実 LLM 効果を「未測定」として正直に残す。
+- 決定 D21 (G4 ゲート判定・見送り): T4-01 実測 (dev Hit@100: anchor 1.0 / stub-distill 1.0 (MRR 1.0) / naive 0.0 / prf 0.875。両エンジン一致) を受け、G4 は未達とした。理由: (a) 主指標が T3 決定論 best で既に飽和 (1.0) し、LLM 拡張の Hit 超過の見込みを立てられない。(b) 唯一の勝ち (stub-distill) は source 語彙を echo する stub の人工物で、実 LLM の証拠ではない。実 LLM 効果は未測定。(c) MIPRO (数百評価×LLM 呼出し) の費用対効果が立たない。よって DSPy/MIPRO を導入せず、重い依存も追加しない (`pyproject.toml`/`uv.lock` 不変)。判断記録は `results/optimization-2026-12-16/g4-decision.json`、残課題 (鍵・no-body prompt 設計・client 実装・cost-bearing campaign・非飽和 split での再訪条件) は T5 に引継ぐ。
+  - 採用理由: plan の条件付き方針 (T4-02 ゲート G4) の直接実施。時期尚早な導入は過適合と課金事故の元になる。
+---
+
 *関連文書: `documents/research/related-work.md` (採用根拠)、`documents/design/experiment-protocol.md` (実験運用)、`documents/design/evaluation.md` (指標・ベースライン)、`documents/plans/implementation-plan.md` (Phase 1 以降のタスク分解)。*

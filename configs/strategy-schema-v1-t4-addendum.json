@@ -1,0 +1,27 @@
+{
+  "schema_version": 1,
+  "additive_to": "configs/strategy-schema-v1.json",
+  "frozen": "2026-12-16",
+  "status": "additive optional keys only (T4-01). No required key added, removed, or retyped. Pre-extension v1 strategies validate to the same normalized form (plus rewriter defaults) and keep their hashes (compiler.strategy_hash strips the default rewriter). The T3 freeze file is intentionally left byte-identical.",
+  "optional_added": {
+    "rewriter": {
+      "type": "str",
+      "allowed": ["none", "prf", "q2d-distill", "q2d-naive"],
+      "default": "none",
+      "note": "none = identity (T1-T3 single-round behavior). prf = PRF-inspired feedback expansion over accessible documents (RM3-inspired scoring only; exact RM3 equivalence is not claimed). q2d-distill/q2d-naive = query2doc-inspired pseudo-document expansion with/without term distillation."
+    },
+    "rewriter_params": {
+      "type": "dict",
+      "default": {},
+      "per_rewriter": {
+        "none": "must be empty (non-empty is rejected: it would silently do nothing)",
+        "prf": {"feedback_docs": {"minimum": 1, "maximum": 8, "default": 3}, "expansion_terms": {"minimum": 1, "maximum": 8, "default": 3}},
+        "q2d-distill": {"expansion_terms": {"minimum": 1, "maximum": 8, "default": 3}},
+        "q2d-naive": {"expansion_terms": {"minimum": 1, "maximum": 8, "default": 3}}
+      }
+    }
+  },
+  "hash_rule": "default rewriter (none + empty params) is stripped from the strategy_hash input: identical behavior hashes identically across the extension. Non-default rewriters are included.",
+  "enforcement": "src/spotlight_lab/compiler.py (validate_strategy, normalize_rewriter_params, strategy_hash)",
+  "note": "Human-readable addendum. Enforcement lives in compiler.validate_strategy; unknown non-underscore keys are still rejected."
+}

@@ -42,7 +42,9 @@ def test_required_optional_and_underscore_comment():
     with pytest.raises(CompileError):
         compiler.validate_strategy({k: v for k, v in STRATEGY_A.items() if k != "source"})
     with pytest.raises(CompileError):
-        compiler.validate_strategy({**STRATEGY_A, "rewriter": "prf"})
+        # T4-01 (D18): ``rewriter`` is a valid optional key now; a still-
+        # unknown key keeps proving the rejection rule.
+        compiler.validate_strategy({**STRATEGY_A, "query_hint": "prf"})
     with pytest.raises(CompileError):
         compiler.validate_strategy({**STRATEGY_A, "match": "fuzzy"})
     with pytest.raises(CompileError):

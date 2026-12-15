@@ -181,7 +181,11 @@ def validate_proposal(proposal: Proposal, allowed_space: dict | None = None) -> 
 
 
 def _check_within_space(normalized: dict, space: dict) -> None:
-    for dim in ("source", "extractor", "max_terms", "fields", "operator", "max_queries"):
+    # ``rewriter`` is optional in the space: pre-T4 spaces without that dim
+    # accept any declared rewriter (campaign budgets are still enforced),
+    # while T4 contrast spaces pin it to the arms under test.
+    for dim in ("source", "extractor", "max_terms", "fields", "operator",
+                "max_queries", "rewriter"):
         allowed = (space or {}).get(dim)
         if not allowed:
             continue
@@ -273,7 +277,10 @@ def allowed_space_blocks(space: dict, normalized: dict) -> bool:
 
 
 def sample_space(space: dict, rng: random.Random) -> dict:
-    """Deterministically sample one strategy from ``space``."""
+    """Deterministically sample one strategy from ``space``.
+
+    The T4 ``rewriter`` dim is optional: spaces without it sample T1–T3
+    strategies (rewriter defaults to ``none``)."""
     from . import compiler as compiler_mod
 
     def pick(dim: str):
@@ -289,14 +296,22 @@ def sample_space(space: dict, rng: random.Random) -> dict:
         "operator": pick("operator"),
         "max_queries": pick("max_queries"),
     }
+    if "rewriter" in space:
+        raw["rewriter"] = rng.choice(list(space["rewriter"]))
     return compiler_mod.validate_strategy(raw)
 
 
 def enumerate_space(space: dict) -> list:
-    """Grid enumeration in config order (deterministic)."""
+    """Grid enumeration in config order (deterministic).
+
+    The T4 ``rewriter`` dim is optional and enumerates slowest (outermost),
+    so contrast spaces list arms in config order."""
     from . import compiler as compiler_mod
 
-    dims = ["source", "extractor", "max_terms", "fields", "operator", "max_queries"]
+    dims = ["source", "extractor", "max_terms", "fields", "operator",
+            "max_queries"]
+    if "rewriter" in space:
+        dims.append("rewriter")
     pools = []
     for dim in dims:
         values = space[dim]

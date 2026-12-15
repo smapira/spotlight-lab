@@ -1,0 +1,266 @@
+{
+  "k": 100,
+  "n_arms_scored": 4,
+  "arms": [
+    {
+      "trial_id": 0,
+      "rewriter": "none",
+      "rewriter_params": {},
+      "strategy_hash": "2c5a9f7b6b53f307",
+      "decision": "accepted",
+      "model": "baseline",
+      "aggregate": {
+        "Hit@1": 0.875,
+        "Hit@10": 1.0,
+        "Hit@100": 1.0,
+        "Recall@100": 1.0,
+        "MRR@100": 0.9,
+        "nDCG@100": 0.9381410611888925,
+        "Judged@100": 0.9285714285714286
+      },
+      "latency_s": {
+        "p50": 0.05788060399936512,
+        "p95": 0.06177512562717311,
+        "mean": 0.058015442875330336
+      },
+      "cost": 0.0,
+      "num_queries_per_topic": {
+        "FB-EN-01": 1,
+        "FB-EN-02": 1,
+        "FB-EN-03": 1,
+        "FB-EN-04": 1,
+        "FB-EN-05": 1,
+        "FB-EN-06": 1,
+        "FB-EN-09": 1,
+        "FB-JA-01": 1
+      },
+      "max_queries_per_topic": 1,
+      "per_topic_hit@100": {
+        "FB-EN-01": 1.0,
+        "FB-EN-02": 1.0,
+        "FB-EN-03": 1.0,
+        "FB-EN-04": 1.0,
+        "FB-EN-05": 1.0,
+        "FB-EN-06": 1.0,
+        "FB-EN-09": 1.0,
+        "FB-JA-01": 1.0
+      }
+    },
+    {
+      "trial_id": 1,
+      "rewriter": "q2d-distill",
+      "rewriter_params": {
+        "expansion_terms": 3
+      },
+      "strategy_hash": "00c79c390c3b7236",
+      "decision": "accepted",
+      "model": "grid",
+      "aggregate": {
+        "Hit@1": 1.0,
+        "Hit@10": 1.0,
+        "Hit@100": 1.0,
+        "Recall@100": 1.0,
+        "MRR@100": 1.0,
+        "nDCG@100": 1.0,
+        "Judged@100": 1.0
+      },
+      "latency_s": {
+        "p50": 0.056069020996801555,
+        "p95": 0.06260545043624005,
+        "mean": 0.05711843239259906
+      },
+      "cost": 0.0,
+      "num_queries_per_topic": {
+        "FB-EN-01": 1,
+        "FB-EN-02": 1,
+        "FB-EN-03": 1,
+        "FB-EN-04": 1,
+        "FB-EN-05": 1,
+        "FB-EN-06": 1,
+        "FB-EN-09": 1,
+        "FB-JA-01": 1
+      },
+      "max_queries_per_topic": 1,
+      "per_topic_hit@100": {
+        "FB-EN-01": 1.0,
+        "FB-EN-02": 1.0,
+        "FB-EN-03": 1.0,
+        "FB-EN-04": 1.0,
+        "FB-EN-05": 1.0,
+        "FB-EN-06": 1.0,
+        "FB-EN-09": 1.0,
+        "FB-JA-01": 1.0
+      }
+    },
+    {
+      "trial_id": 2,
+      "rewriter": "q2d-naive",
+      "rewriter_params": {
+        "expansion_terms": 3
+      },
+      "strategy_hash": "f7cd2ba918c9463e",
+      "decision": "rejected",
+      "model": "grid",
+      "aggregate": {
+        "Hit@1": 0.0,
+        "Hit@10": 0.0,
+        "Hit@100": 0.0,
+        "Recall@100": 0.0,
+        "MRR@100": 0.0,
+        "nDCG@100": 0.0,
+        "Judged@100": 0.0
+      },
+      "latency_s": {
+        "p50": 0.056367644923739135,
+        "p95": 0.059129499498521906,
+        "mean": 0.05676825474074576
+      },
+      "cost": 0.0,
+      "num_queries_per_topic": {
+        "FB-EN-01": 1,
+        "FB-EN-02": 1,
+        "FB-EN-03": 1,
+        "FB-EN-04": 1,
+        "FB-EN-05": 1,
+        "FB-EN-06": 1,
+        "FB-EN-09": 1,
+        "FB-JA-01": 1
+      },
+      "max_queries_per_topic": 1,
+      "per_topic_hit@100": {
+        "FB-EN-01": 0.0,
+        "FB-EN-02": 0.0,
+        "FB-EN-03": 0.0,
+        "FB-EN-04": 0.0,
+        "FB-EN-05": 0.0,
+        "FB-EN-06": 0.0,
+        "FB-EN-09": 0.0,
+        "FB-JA-01": 0.0
+      }
+    },
+    {
+      "trial_id": 3,
+      "rewriter": "prf",
+      "rewriter_params": {
+        "feedback_docs": 3,
+        "expansion_terms": 3
+      },
+      "strategy_hash": "42da65c02df6d9f8",
+      "decision": "rejected",
+      "model": "grid",
+      "aggregate": {
+        "Hit@1": 0.875,
+        "Hit@10": 0.875,
+        "Hit@100": 0.875,
+        "Recall@100": 0.875,
+        "MRR@100": 0.875,
+        "nDCG@100": 0.875,
+        "Judged@100": 0.875
+      },
+      "latency_s": {
+        "p50": 0.16917783359531313,
+        "p95": 0.18185131439822724,
+        "mean": 0.17131579681881703
+      },
+      "cost": 0.0,
+      "num_queries_per_topic": {
+        "FB-EN-01": 2,
+        "FB-EN-02": 2,
+        "FB-EN-03": 2,
+        "FB-EN-04": 2,
+        "FB-EN-05": 2,
+        "FB-EN-06": 2,
+        "FB-EN-09": 2,
+        "FB-JA-01": 2
+      },
+      "max_queries_per_topic": 2,
+      "per_topic_hit@100": {
+        "FB-EN-01": 0.0,
+        "FB-EN-02": 1.0,
+        "FB-EN-03": 1.0,
+        "FB-EN-04": 1.0,
+        "FB-EN-05": 1.0,
+        "FB-EN-06": 1.0,
+        "FB-EN-09": 1.0,
+        "FB-JA-01": 1.0
+      }
+    }
+  ],
+  "anchor_hit@100": 1.0,
+  "all_saturated_hit@100": false,
+  "distill_vs_naive": {
+    "Hit@100": [
+      1.0,
+      0.0
+    ],
+    "MRR@100": [
+      1.0,
+      0.0
+    ],
+    "Recall@100": [
+      1.0,
+      0.0
+    ],
+    "nDCG@100": [
+      1.0,
+      0.0
+    ],
+    "Judged@100": [
+      1.0,
+      0.0
+    ]
+  },
+  "japanese_diffs": [
+    {
+      "topic": "FB-JA-01",
+      "trial_id": 1,
+      "rewriter": "q2d-distill",
+      "changed": true,
+      "anchor_final_terms": [
+        "seikyu",
+        "請求書"
+      ],
+      "arm_final_terms": [
+        "seikyu",
+        "請求書",
+        "請求書番号"
+      ]
+    },
+    {
+      "topic": "FB-JA-01",
+      "trial_id": 2,
+      "rewriter": "q2d-naive",
+      "changed": true,
+      "anchor_final_terms": [
+        "seikyu",
+        "請求書"
+      ],
+      "arm_final_terms": [
+        "seikyu",
+        "請求書",
+        "query2doc",
+        "stub",
+        "expansion"
+      ]
+    },
+    {
+      "topic": "FB-JA-01",
+      "trial_id": 3,
+      "rewriter": "prf",
+      "changed": true,
+      "anchor_final_terms": [
+        "seikyu",
+        "請求書"
+      ],
+      "arm_final_terms": [
+        "seikyu",
+        "請求書",
+        "the",
+        "請求書番号",
+        "の費用をご請求します"
+      ]
+    }
+  ],
+  "japanese_diff_count": 3,
+  "skipped_llm_arms": []
+}

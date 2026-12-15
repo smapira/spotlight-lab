@@ -1,0 +1,26 @@
+{
+  "gate": "G4 (human): introduce DSPy/MIPRO only if LLM expansion shows promise of beating the deterministic best on dev Hit@100 within API/latency budget",
+  "date": "2026-12-16",
+  "campaign": "optimization-2026-12-16",
+  "verdict": "not-met (DSPy/MIPRO NOT introduced)",
+  "evidence": {
+    "real_llm_effect": "unmeasured (no API key in this environment; remote pseudo-doc provider has no v1 client; q2d arms ran on the deterministic stub only)",
+    "anchor_dev_hit@100": 1.0,
+    "best_stub_arm_dev_hit@100": 1.0,
+    "headroom": "none on the primary metric (dev Hit@100 already saturated at 1.0 by the T3 deterministic best; stub q2d-distill tied Hit@100 and won the MRR@100 tie-break 1.0 vs 0.9, but stub pseudo-docs echo source text and say nothing about real-LLM behavior)",
+    "cost_latency": "stub arms cost 0.0 / ~0.06s mean; PRF arm ~0.17s mean (2 rounds). A MIPRO run would need hundreds of dev evaluations x LLM calls with zero measured LLM signal to justify it."
+  },
+  "reasons": [
+    "G4 requires a prospect of LLM expansion beating the deterministic best on dev Hit@100. The deterministic best is already at the 1.0 ceiling, so no such prospect can be demonstrated on this corpus/split.",
+    "The only expansion win (stub q2d-distill, MRR@100 1.0) is a stub artifact for path validation, not LLM evidence: stub pseudo-docs deterministically echo source vocabulary. Real-LLM pseudo-docs could help, do nothing, or hallucinate — unmeasured either way.",
+    "MIPRO cost/latency cannot fit an unseen budget: auto=light alone implies hundreds of retrieval evaluations x LLM generations. Spending that with no measured LLM signal violates the plan's cost-first gating.",
+    "Introducing dspy + optuna now would add heavy optional dependencies (program.md approval needed) for an unjustified run. Core stays stdlib-only."
+  ],
+  "residual_for_T5": [
+    "Real-LLM q2d effect is unmeasured: needs an API key, a no-body prompt design (program.md 3.3), a provider client behind RemotePseudoDocProvider, and a cost-bearing campaign (max_cost_total > 0).",
+    "Revisit G4 only after (a) a non-saturated dev split/corpus where Hit@100 has headroom, and (b) a measured real-LLM expansion signal within budget.",
+    "If revisited: start auto=light, record val_size/seed/prompt-task model split/log_dir in the manifest, keep dev optimization and sealed validation separate, never hand-roll Bayesian optimization (use DSPy), record DSPy version + optuna presence."
+  ],
+  "dspy_introduced": false,
+  "dependency_change": "none (pyproject.toml and uv.lock untouched; no llm/dspy extra defined)"
+}

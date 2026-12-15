@@ -181,3 +181,27 @@ uv run spotlight-lab optimize --proposer grid --trials 4 --out-dir /tmp/opt-smok
 - 実測 (2026-12-16、OS build 25E253、coverage 1.0、snapshot `cf39e80d5a306fee`、metric engine `ir_measures` 0.4.3): grid/random/stub いずれも dev Hit@100 0.875 → 1.0 に改善。best は grid trial 3 (`filename/tokens/3/FSName+TextContent/AND`、MRR 0.9)、random trial 4 (同形で max_terms 5、MRR 0.9)、stub trial 11 (`filename+body/tfidf/5/FSName+TextContent/OR`、MRR 0.642)。baseline A は残す。
 - 注意: 同一クエリでも観測順序が benchmark 時と変わることがある (例: baseline OR の dev MRR が benchmark 時 0.875 → optimize 時 0.575。Hit@100 は 0.875 で安定)。MRR の tie-break は順序ノイズを含むため、採否の主根拠は Hit@100 とする。詳細は implementation-plan の T3 記録を参照。
 - 禁止: optimizer 経路での sealed 実行 (config に test を渡すと起動拒否)、`mdutil -E` 等の reindex、volume 外への書込み・探索、probe/benchmark corpus の変更。
+
+## 9. T4 対照実験の実行手順 (contrast)
+
+> 実績日: 2026-12-16。T3 best 決定論戦略を anchor に、PRF-inspired / query2doc-inspired (distill/naive) を同一 budget 上限・同一指標で対照する dev-only campaign。sealed test は実行しない。
+
+```bash
+# 凍結条件の確認 (T4 manifest は新規 P2 分岐。T2 manifest は変更しない)
+cat experiments/optimization-t4-2026-12-16.json
+cat configs/optimize-t4-dev-2026-12-16.json
+
+# 対照実行 (anchor=T3 grid best、grid 列挙で 3 arms、各 ledger 4 行)
+uv run spotlight-lab optimize \
+  --config configs/optimize-t4-dev-2026-12-16.json \
+  --strategy strategies/optimize-fallback-dev-2026-12-16-grid-best.json \
+  --proposer grid --out-dir results/optimization-2026-12-16
+
+# remote 経路の skip 確認はオフラインテストで (鍵なし環境での実機実行は不要)
+uv run pytest tests/test_rewriters.py -q
+```
+
+- 成果物 (`results/optimization-2026-12-16/`): `ledger.jsonl`・`summary.json`・`report.md`・`best.json`・`manifest.json`・`coverage.json` に加え、T4 固有の `contrast.json`/`contrast.md` (arm 対照表・distill-vs-naive・日本語差分・skip・G4 headroom) と `g4-decision.json` (G4 判定記録) が自動生成される。
+- 実測 (2026-12-16、OS build 25E253、coverage 1.0、snapshot `cf39e80d5a306fee`): anchor Hit@100 1.0 / MRR 0.9 → stub-distill 1.0 / 1.0 (採択) / stub-naive 0.0 (AND 過剰限定で全空) / prf 0.875 (feedback drift 1 件、latency 約 3x)。cost 0.0。実 LLM 効果は未測定 (stub 経路のみ)。
+- 注意: T4 manifest の `max_queries_per_topic: 2` は T2 予算の変更ではなく新規 campaign の凍結値 (PRF の feedback+final 2 round 用。全 arm 同一上限)。metric engine は stdlib-fallback で完走し、凍結 ledger の再計算で `ir_measures` 0.4.3 と一致を確認した。
+- 禁止: sealed 実行 (`sealed_runs.jsonl` は 1 のまま)、T2 manifest・evaluator・qrels・corpus の変更、`mdutil -E` 等の reindex、volume 外への書込み・探索。

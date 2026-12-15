@@ -1,0 +1,87 @@
+{
+  "optimize_campaign": "optimization-2026-12-16",
+  "date": "2026-12-16",
+  "proposer": "grid",
+  "optimize_config": {
+    "campaign": "optimization-2026-12-16",
+    "date": "2026-12-16",
+    "description": "T4-01 contrast on the frozen fallback benchmark (dev only): T3 grid-best anchor vs prf / q2d-distill / q2d-naive arms. Same space (rewriter dim only varies) + same budget for the contrast (evaluation E3/RQ3 extended to expansion lineages). Sealed test is never executed here.",
+    "base_manifest": "experiments/optimization-t4-2026-12-16.json",
+    "base_corpus_root": "/Volumes/SpotlightLab/benchmark",
+    "members": "datasets/benchmark_fallback_members.json",
+    "qrels_dev": "datasets/benchmark_fallback_qrels_dev.json",
+    "baseline_strategy": "strategies/optimize-fallback-dev-2026-12-16-grid-best.json",
+    "split": "dev",
+    "split_note": "optimizer uses dev only. Sealed test split is unreachable from the optimizer (separate benchmark run --split test command; not executed in T4).",
+    "budgets": {
+      "max_trials": 3,
+      "max_wallclock_s": 900,
+      "max_cost_total": 0.0,
+      "note": "max_trials counts optimizer proposals after the baseline anchor (total ledger rows = max_trials+1 = anchor + 3 arms). Checked before every trial; exhaustion freezes and seals best. CLI --trials may only shrink this."
+    },
+    "search_space": {
+      "source": [
+        [
+          "filename"
+        ]
+      ],
+      "extractor": [
+        "tokens"
+      ],
+      "max_terms": [
+        3
+      ],
+      "fields": [
+        [
+          "kMDItemFSName",
+          "kMDItemTextContent"
+        ]
+      ],
+      "operator": [
+        "AND"
+      ],
+      "max_queries": [
+        1
+      ],
+      "rewriter": [
+        "prf",
+        "q2d-distill",
+        "q2d-naive"
+      ],
+      "_note": "3 combos (rewriter varies only; all other dims pinned to the T3 grid-best anchor) so the grid contrast isolates the expansion lineage effect. PRF arms use up to 2 queries/topic within the frozen ceiling (feedback + final); q2d arms use 1. Pseudo-docs come from the stub provider (deterministic, offline, zero cost) unless --remote-enabled selects remote (skips cleanly when unusable)."
+    },
+    "selection": "dev Hit@100 improvement AND constraints pass AND untried; tie MRR@100 then lower mean latency (evaluator.compare_for_selection). Rejections and LLM-unavailable skips recorded with reasons.",
+    "proposer": "grid",
+    "proposer_note": "grid enumerates the 3 rewriter arms in config order. stub/random share the same selection rule; remote requires explicit --remote-enabled plus SPOTLIGHT_LAB_LLM_API_KEY and degrades to a recorded skip offline.",
+    "seed": 20261216,
+    "diagnostics": {
+      "top_k": 2,
+      "max_chars": 2000,
+      "hypothesis_chars": 200
+    },
+    "gate": "G4 (human+review): if this contrast shows LLM expansion beating the deterministic best on dev Hit@100 within API/latency budget, consider DSPy/MIPRO; otherwise record the no-go with reasons for T5."
+  },
+  "base_manifest": "experiments/optimization-t4-2026-12-16.json",
+  "k": 100,
+  "rel_threshold": 1,
+  "fusion": "concat-dedup-first",
+  "unjudged_policy": "report-only",
+  "corpus_snapshot": "cf39e80d5a306fee",
+  "qrels_sha256": "4f55aea259aac9a2",
+  "coverage": 1.0,
+  "os_build": "25E253",
+  "metric_engine": {
+    "engine": "stdlib-fallback",
+    "version": null
+  },
+  "stop_reason": "max_trials 3 reached",
+  "budget_consumption": {
+    "trials_used": 4,
+    "trials_budget": 4,
+    "wallclock_s": 2.3167853750055656,
+    "wallclock_budget_s": 900.0,
+    "cost_total": 0.0,
+    "cost_budget": 0.0
+  },
+  "note": "dev-only optimization. Sealed test only via benchmark run --split test (not executed here)."
+}
