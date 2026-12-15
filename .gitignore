@@ -1,0 +1,32 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+dist/
+build/
+.eggs/
+
+# Virtual environments (uv + .venv at project root; never commit)
+.venv/
+
+# Test / lint caches
+.pytest_cache/
+.coverage
+htmlcov/
+.ruff_cache/
+.mypy_cache/
+
+# uv cache (if ever placed in-tree)
+.uv_cache/
+
+# macOS / editors
+.DS_Store
+.idea/
+.vscode/
+*.swp
+
+# Local experiment outputs that must not leak across campaigns
+# (tracked ledger/report formats live in results/ by design;
+#  uncomment the next line only for a campaign with private data)
+# results/*

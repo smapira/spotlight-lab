@@ -1,0 +1,271 @@
+# 実装計画 (Implementation Plan)
+
+> Phase 0 成果物。Phase 1 以降を実装者が曖昧さなく開始できるよう、BDD 式 (振る舞い単位) に分解する。
+> 本書は計画文書であり、Phase 1+ のソースコードを含まない。コード実装は本書の承認後に開始する。
+> 検証日: 2026-12-15。`documents/plan.md` §8–§9 および `README.md` §8–§10 に対する回答。
+
+## 0. 読み方と契約
+
+- タスク形式: `ID / 振る舞い (Given–When–Then) / 受け入れ条件 (テスト可能) / 依存`。振る舞いは実装層ごと (probe/adapter/compiler/features/evaluator/optimizer/proposer) に切る。
+- 正常系・異常系・エッジケースを各タスクに含める。データ例 (fixture・strategy 例) をタスク定義に含める。
+- フェーズ番号は `documents/plan.md` §8 を正とする。`README.md` §10 の Roadmap との対応は §1 に記録する。
+- 成果物パスは `documents/` を正とする (README の `docs/` 記載との差分は architecture D8 に記録済み。本計画にも修正タスクを含む)。
+- ゲート (G1–G4) を満たさないまま次フェーズに進まない。各ゲートの判定者を明記する。
+
+## 1. フェーズ対応表 (plan.md §8 × README §10)
+
+| plan.md | README Roadmap 対応 | 本計画の範囲 |
+|---|---|---|
+| Phase 0 (本書で完了) | プロトコル凍結・coverage・再現性の確認 | 本 5 文書の作成・承認 |
+| Phase 1: Spotlight Probe | Roadmap Phase 1 の probe 部分 | T1 群 (1A: 観測) |
+| Phase 2: Benchmark | Roadmap Phase 0 後半 + Phase 1 の baseline 部分 | T2 群 (評価基盤・外部ベースライン) |
+| Phase 3: Autonomous Research Loop | Roadmap Phase 1 の agent loop 部分 | T3 群 (loop 自動化・random/grid 対照) |
+| Phase 4: Optimization | Roadmap Phase 2–3 (PRF/query2doc/DSPy) | T4 群 (条件付き拡張) |
+| Phase 5: Research Report | Roadmap Phase 4 (export・報告) | T5 群 (公開報告・Kaseifu 受渡し) |
+
+- 決定 M1: フェーズ呼称は plan.md に統一し、README の番号ずれは本表で吸収する。
+  - 採用理由: 発注契約 (plan.md §8–§9) を優先し、混乱を表一つに封じる。
+  - 代替案: README 番号に合わせる。却下理由: Phase 0 契約の成果物パス・フェーズ定義と衝突する。
+
+## 2. 依存グラフ (順序の正)
+
+```text
+T0 (repo 基盤・program・doctor)
+ └─> T1 (Probe: 合成 fixture → 属性/演算子/安定性) ── G1 ──>
+T2 (Benchmark: Robust 導出・dev/test・外部BL・report 雛形) ── G2 ──>
+T3 (Loop: compiler/ledger/optimizer+random/grid/proposer-stub) ── G3 ──>
+T4a (PRF/query2doc 適応・条件付き) ──>
+T4b (MIPRO 条件付き・G3 後の別ゲート G4) ──>
+T5 (Report・export・Kaseifu 受渡し)
+```
+
+- T1 と T2 の着手は並行可だが、T3 の scored 開始は G1 (coverage 確認) と G2 (dev/test 凍結) の両方を要する。
+- T4b (MIPRO) は T4a の結果をゲート条件とし、独立にスキップ可能。
+
+## 3. T0 — リポジトリ基盤 (Phase 1 着手前の準備)
+
+### T0-01 repo layout と program.md を用意する
+- 振る舞い: Given 空の `spotlight-lab` に plan.md の Phase 0 5 文書があるとき、When 実装者が layout を用意すると、Then `README.md` §8 相当の配置が `documents/` 読み替えで再現され、`program.md` に agent 規則・停止条件が文書化される。
+- 受け入れ条件:
+  - [ ] `program.md` に AI 役割分担 (仮説・分析のみ)・禁止 (evaluator/labels/budget/test 変更禁止)・停止条件 (試行/時間/API 費上限)・全試行記録の方針が明記されている。
+  - [ ] `pyproject.toml` (Python 版・依存の最小形)・`configs/`・`strategies/`・`experiments/`・`results/`・`tests/`・`documents/` が存在し、README の `docs/` 記載との差分メモが `documents/` にある。
+  - [ ] Python 環境要件: `uv` + プロジェクト直下 `.venv` (`.gitignore` で追跡対象外)、`.python-version` で 3.12 固定、`pyproject.toml` は `requires-python = ">=3.12"`・core 追加依存ゼロ・`[project.scripts]` に `spotlight-lab` 定義・dev (`[dependency-groups]`) と eval (optional extra) の層分け (`llm`/`dspy` は Phase 3 以降 opt-in で core に入れない)。`uv.lock` がコミット対象で `uv sync --frozen` が通る (方針の正は architecture D10)。
+  - [ ] `spotlight-lab doctor` 相当の目視手順 (OS 版・Python 版・`mdfind`/`mdls` 有無の確認) が文書化されている (`documents/setup.md`)。
+- 依存: 本書 (Phase 0) の承認。データ例: `program.md` は autoresearch `program.md` の項目立て (setup/loop/logging/timeout) を踏襲する。
+
+### T0-02 doctor 診断を実装する (最初のコード)
+- 振る舞い: Given 未検証の macOS 環境で、When `spotlight-lab doctor` を実行すると、Then OS build・Python 版・`mdfind`/`mdls` 有無・research volume の有無・Java/PyTerrier 有無 (任意) が診断表示され、不足は非 0 終了と理由で報告される。
+- 受け入れ条件:
+  - [ ] 正常系: 要件充足時に 0 終了し、版情報を JSON で出す。
+  - [ ] 異常系: volume 未 mount・CLI 不在・権限不足で非 0 終了し、対処手順を示す。
+  - [ ] エッジ: Java 不在でも doctor 自体は成功し、PyTerrier 経路のみ「不可」と報告する。
+  - [ ] `uv run spotlight-lab doctor` で実行でき、research volume パスは `--volume` で指定可能 (既定 `/Volumes/SpotlightLab`)。実装は標準ライブラリのみで、`src/spotlight_lab/` レイアウトに従い、`uv run pytest` が offline (実機 volume 不要) で通る。
+- 依存: T0-01。
+
+### T0 実施記録 (2026-12-16)
+
+> 受け入れ条件の定義は §3 の通り (変更なし)。本節は T0-01/T0-02 の実施結果の記録である。
+
+- 実装ファイル: `.python-version` (3.12)、`.gitignore` (`.venv/` 等を除外)、`pyproject.toml` (core 依存ゼロ、`[project.scripts] spotlight-lab`、`[dependency-groups] dev` に pytest、optional extra `eval` に `ir-measures>=0.4.1`。`llm`/`dspy` は未定義のまま予約 — 理由は architecture D10)、`uv.lock`、`program.md` (日本語の agent 研究規則)、`configs/`・`strategies/`・`experiments/`・`results/`・`datasets/`・`tests/` (空は `.gitkeep` 保持)、`src/spotlight_lab/` (`__init__.py`・`cli.py`・`doctor.py`。標準ライブラリのみ)、`tests/test_doctor.py` (13 件。PATH 偽装・一時 volume により offline で異常系を再現)、`documents/setup.md` (doctor 目視手順)、`documents/notes/readme-docs-diff.md` (README `docs/` 記載との差分メモ。D8 参照)。
+- 検証結果:
+  - `uv lock` → 11 packages 解決。`uv sync --frozen` → 再現成功 (`.venv` は Python 3.12.13)。
+  - `uv run pytest` → 13 passed。
+  - `uv run spotlight-lab doctor --volume /tmp/fakevol` → 終了 0、`"ok": true` の JSON 出力。
+  - `uv run spotlight-lab doctor` (既定 volume) → 当該機に `/Volumes/SpotlightLab` がないため終了 1・`volume-not-mounted` + 対処手順を表示 (異常系の実機確認)。
+  - `uv sync --extra eval --frozen` → `ir-measures` 0.4.3 の導入・import を確認後に通常 `uv sync` に戻した (既定 env は dependency-free のまま)。
+  - 実機注意: 当該機の `/usr/bin/java` は runtime 未導入の stub のため、doctor は `java.status: "unavailable"` と報告する (doctor 自体は成功。エッジ条件通り)。
+- T1 着手の前提として、実機の research volume 準備と coverage 確認が残る (T1-01)。
+
+## 4. T1 — Phase 1: Spotlight Probe (plan.md §5 の観測)
+
+### T1-01 合成 fixture と coverage 確認を実装する
+- 振る舞い: Given 既知メンバー表 (期待集合を Spotlight と独立に保持) を持つ合成 fixture があるとき、When probe を実行すると、Then `mdls` 属性確認→`mdfind -onlyin` 取得→coverage 算出の順で診断が出て、coverage 100% 未満では scored 実験に進まない。
+- 受け入れ条件:
+  - [ ] fixture 生成スクリプト + メンバー表 (CSV/JSON) が `datasets/` に保存され、再生成で同一になる (seed 固定)。
+  - [ ] coverage < 100% の場合は scored 集計から除外し、理由 (ingestion 待ち・属性欠落等) が ledger に残る。
+  - [ ] 日本語の最小 fixture (filename・本文の既知語各 1 件以上) が含まれ、素通し確認ができる。
+- 依存: T0-02。データ例: filename 既知語 `labinvoice-042`、本文既知語 `SpotlightLabProbe` 等の固定語。
+
+### T1-02 属性可用性 probe (filename/title/keywords/text/content-type)
+- 振る舞い: Given 単一属性だけが異なる合成ファイル群のとき、When 属性別クエリ (`kMDItemFSName`、`kMDItemTextContent` 等の allow-list) を発行すると、Then 属性ごとの取得可否表が得られる。
+- 受け入れ条件:
+  - [ ] 正常系: 各属性の取得可否が表 (属性×fixture) で報告される。
+  - [ ] 異常系: 未知属性・typo 属性は compiler allow-list で拒否され、試行前に失敗理由が記録される。
+  - [ ] エッジ: 大文字小文字・ダイアクリティクス差異は `[c]`/`[d]` 修飾子の有無で差分表になる。
+- 依存: T1-01。注意: 属性名の最終確定は実機結果で行い、archive 文書の転記で断定しない。
+
+### T1-03 一致意味 probe (完全一致/wildcard/修飾子)
+- 振る舞い: Given `paris` / `Paris` / `paris-france` / `comparison` 等の対照語を含む fixture のとき、When `== "paris"` / `==[c] "*paris*"` / `paris*` / `*paris` 等を発行すると、Then Apple 構文文書の例と整合する差分表 (前方・後方・部分一致) が得られる。
+- 受け入れ条件:
+  - [ ] Table 3-3/3-4 相当の対照表が `results/` に保存される。
+  - [ ] `?` (単一文字) の振る舞いが 1 件以上の例で記録される。
+  - [ ] 特殊文字 (`"`・`‘` 等) の escaping が compiler 経由で正しく通過する (異常系: 素朴連結は拒否)。
+- 依存: T1-01。
+
+### T1-04 boolean probe (AND/OR/括弧)
+- 振る舞い: Given 著者×種別の直交 fixture のとき、When `&&` / `||` / 括弧クエリを発行すると、Then coverage と候補件数の変化表が得られ、過度な絞り込み・爆発が検出される。
+- 受け入れ条件:
+  - [ ] 正常系: `(A||B)&&(C||D)` 形の grouped 式が compiler で生成・実行できる。
+  - [ ] 異常系: 括弧不整合・空節は検証で拒否される。
+  - [ ] エッジ: 空結果・全件爆発の両端が ledger に `empty-result` / `over-broad` として記録される。
+- 依存: T1-01、compiler 最小形 (T3-01 と並行開発可だが scored 利用は T3 以降)。
+
+### T1-05 テキスト・文脈 probe (頻度/長さ/希少語・配置/timestamp/形式/言語)
+- 振る舞い: Given 語頻度・文書長・希少語・配置・形式・言語を振った fixture のとき、When 同一 adapter・同一 budget で検索すると、Then 集合と観測順序の差分が要因別に記録される。
+- 受け入れ条件:
+  - [ ] 要因別の差分表 (頻度・長さ・言語・形式) が報告される。内部実装の断定文が含まれない (表現規約の lint)。
+  - [ ] 順序は「観測順序」としてのみ記録され、スコア推測の記載がない。
+  - [ ] 日本語・英語の最小対照が 1 件以上含まれる (RQ4 の種)。
+- 依存: T1-01。
+
+### T1-06 索引安定性 probe (ingestion 待ち・繰返し・latency)
+- 振る舞い: Given 配置直後の fixture のとき、When 一定間隔で繰返し検索すると、Then coverage の収束・繰返し再現性・p50/p95 latency が記録される。
+- 受け入れ条件:
+  - [ ] coverage 収束までの待ち手順 (poll 条件・timeout) が文書化され、optimizer の既定 timeout に反映される。
+  - [ ] 同一クエリ N 回の再現表 (集合一致率・順序一致率) が保存される。
+  - [ ] (禁止) reindex 操作が probe に含まれない。含まれていたら review で却下。
+- 依存: T1-01。
+- ゲート G1 (判定: 人間レビュー): T1-01–T1-06 の表が `results/` に揃い、scored 実験の前提 (coverage 手順・timeout・allow-list 属性) が凍結できること。
+
+## 5. T2 — Phase 2: Benchmark (再現可能な評価基盤)
+
+### T2-01 Robust 由来の導出・manifest・dev/test 分割を凍結する
+- 振る舞い: Given NIST agreement 下で入手した Robust 実体 (または入手前の代替) のとき、When 準備スクリプトを実行すると、Then document-to-document 導出・topic 分割 (topic 単位)・hash 付き manifest が `datasets/` に保存され、同一手順で再現できる。
+- 受け入れ条件:
+  - [ ] 正常系: manifest に corpus 版・qrels 版・split 定義・hash・取得手順 (agreement 要件含む) が含まれる。制限データ本体が repo に含まれない。
+  - [ ] 異常系: 実体不在時は代替 (合成+公開小規模) の manifest が別名で保存され、Robust 置換は別 campaign になる。
+  - [ ] エッジ: Kaseifu 導出の文書があれば流用し、なければ再導出手順を文書化する (入手はゲート)。
+  - [ ] `trec-robust04` deprecated → 後継 (`disks45/nocr`) の選択が manifest に記録される。
+- 依存: T0-01。データ例: dev/test の topic ID リスト (Huston & Croft 5-fold を参考に固定)。
+
+### T2-02 evaluator (固定指標・制約・採否) を実装する
+- 振る舞い: Given 候補集合 + frozen qrels のとき、When evaluator を実行すると、Then Hit@1/10/100・Recall@K・MRR@K・nDCG・Judged@K・latency・cost が計算され、予算超過は失格として判定理由と共に返る。
+- 受け入れ条件:
+  - [ ] 正常系: 指標計算が `ir_measures` 委譲で再現し、K・`rel` 閾値・fusion 則が manifest と一致する。
+  - [ ] 異常系: 予算超過・coverage 不足・snapshot 不一致は scored 集計から除外し、除外率が報告される。
+  - [ ] エッジ: unjudged 多数・空結果・自己文書混入 (除外漏れ) の扱いが宣言通りになる単体テストがある。
+  - [ ] AI 書換禁止の境界テストがある (evaluator/labels への書込み試行を拒否)。
+- 依存: T2-01。
+
+### T2-03 外部ベースライン (Spotlight素朴/BM25/TF-IDF) を測定する
+- 振る舞い: Given 凍結 dev 分割のとき、When 各ベースラインを同一 topics/qrels・同一指標で実行すると、Then 対照表 (主 Hit@100 + MRR@100 + latency) が得られ、情報条件差の注意書きが付く。
+- 受け入れ条件:
+  - [ ] Spotlight baseline (strategy A 相当) が開発・sealed 両用の固定値として保存される。常時残す。
+  - [ ] BM25/TF-IDF が同一条件で測定され、「Spotlight と一致すべき」という前提文がない。
+  - [ ] 歴史値 (README の 44%/40%/16%/14%) をベースラインに転用していない。
+- 依存: T2-01、T2-02、T1 の coverage 手順。
+
+### T2-04 campaign report 雛形を固定する
+- 振る舞い: Given 任意の campaign のとき、When report を生成すると、Then 主・副指標・ベースライン対照・カバレッジ・latency/cost・再現メタ・失敗事例・限界が同一列順で出る。
+- 受け入れ条件:
+  - [ ] Hit@K/Recall@K の区別・上限関係 (Hit@1 ≤ 候補 Hit@K) の注記が雛形にある。
+  - [ ] Judged@K・除外率・sealed 実行回数の列がある。
+  - [ ] 未記入項目があると report 生成が警告する。
+- 依存: T2-02。
+- ゲート G2 (判定: 人間レビュー): T2-01–T2-04 が揃い、主指標・tie-break・制約・dev/test が凍結 manifest として tag されていること。
+
+## 6. T3 — Phase 3: Autonomous Research Loop (自動化)
+
+### T3-01 strategy schema + compiler (allow-list・escaping・injection 防止)
+- 振る舞い: Given 任意の strategy JSON のとき、When compiler に通すと、Then schema 適合・allow-list 属性・予算内のみが Spotlight 式になり、それ以外は実行前に拒否される。agent は shell を直接叩けない。
+- 受け入れ条件:
+  - [ ] 正常系: README の A→A′ 例が正規コンパイルされ、golden 生成テストがある。
+  - [ ] 異常系: 未知属性・構文外・予算超過・未 escaping は拒否され、理由が ledger に残る。
+  - [ ] エッジ: `max_terms`/`max_queries`/候補予算の境界値テストがある。
+  - [ ] schema 版上げ時に旧版戦略の再実行テストが通る。
+- 依存: G1 (allow-list)、G2 (予算)。
+
+### T3-02 trial ledger (追記・hash・再開・重複抑止)
+- 振る舞い: Given 中断した campaign のとき、When optimizer を再開すると、Then ledger 追記から再開し、同一 strategy は `already_tested` で skip され、二重計上されない。
+- 受け入れ条件:
+  - [ ] 必須列 (strategy hash・親・仮説・dataset/split hash・OS build・coverage・adapter・生成クエリ・出力参照・指標・latency・model/prompt hash・token/cost・判定・失敗理由) が全 trial にある。
+  - [ ] crash/timeout も記録され revert される (autoresearch 運用の継承テスト)。
+  - [ ] private 内容・フルパス・認証情報が ledger に含まれないテストがある。
+- 依存: T3-01、T2-02。
+
+### T3-03 optimizer + random/grid baseline optimizer
+- 振る舞い: Given 固定 campaign (G2) のとき、When `optimize --trials N` を実行すると、Then 提案→検証→実行→記録→採否→予算検査の loop が回り、上限到達で freeze する。初版から random/grid が選べる。
+- 受け入れ条件:
+  - [ ] 正常系: N 試行・時間・API 費のいずれか上限で停止し、best が seal される。
+  - [ ] 異常系: 上限超過の試行は実行されず、sealed test は別コマンドでのみ実行できる。
+  - [ ] エッジ: 同一 strategy 再提案・予算境界・adapter 失敗時の処理テストがある。
+  - [ ] LLM なしで全 loop が完走する (stub/決定論経路)。
+- 依存: T3-01、T3-02。
+
+### T3-04 proposer (LLM 抽象 + stub 既定)
+- 振る舞い: Given (best・ledger 要約・許容空間) のとき、When proposer を呼ぶと、Then 1 つの構造化 mutation + 明示仮説が返り、開発診断のみを入力とする。既定は stub/無課金で、remote は opt-in である。
+- 受け入れ条件:
+  - [ ] 正常系: stub で A→A′ 相当の単一 mutation 例が生成・検証・実行される。
+  - [ ] 異常系: sealed labels 参照・evaluator 書換・budget 変更の提案は拒否される。
+  - [ ] エッジ: token 上限・診断文字数上限・prompt hash 記録のテストがある。remote 無効環境で完走する。
+- 依存: T3-03。データ例: bounded 診断 (上位の成功・失敗 trial 各 k 件)。
+- ゲート G3 (判定: 人間 + review): stub/random/grid の loop が dev で完走し、best・ledger・report が再現すること。LLM 有効化は G3 後の opt-in。
+
+## 7. T4 — Phase 4: Optimization (条件付き拡張)
+
+### T4-01 PRF-inspired 拡張と query2doc-inspired 拡張の対照実験
+- 振る舞い: Given G3 後の best 決定論戦略のとき、When PRF 由来語と LLM 擬似文書由来語の 2 系統を同一 budget・同一 dev で試すと、Then 効果・latency・cost の対照表が得られる。
+- 受け入れ条件:
+  - [ ] 正常系: 両系統が `extractor`/`rewriter` の切替えのみで実行できる (コード書換なし)。
+  - [ ] 異常系: LLM 無効環境では LLM 系統が skip され、決定論系統のみ完走する。
+  - [ ] エッジ: 日本語 fixture での差分が 1 件以上報告される (RQ4 の種)。擬似文書の素朴連結と蒸留 (term distillation) の差が記録される。
+  - [ ] exact RM3 等価の主張文がない。
+- 依存: G3。ゲート: 開発 Hit@100 で決定論最良を上回る見込みがなければ T4b に進まず T5 の限界報告に回す。
+
+### T4-02 DSPy/MIPRO の条件付き導入 (G4)
+- 振る舞い: Given T4-01 で LLM 拡張の有効性が確認されたとき、When MIPROv2 を開発 Hit@100 を metric として適用すると、Then 指示・例示の最適化候補が ledger に載り、sealed 汎化が別途検証される。
+- 受け入れ条件:
+  - [ ] `auto=light` から開始し、val_size・seed・prompt/task model 分離・log_dir が manifest に記録される。
+  - [ ] 開発内最適化と sealed 検証が分離され、test-set tuning がない (sealed 実行回数の記録あり)。
+  - [ ] cost/latency が予算内に収まる見込みが報告される。収まらなければ不採用として記録する。
+  - [ ] 自作ベイズ最適化を持ち込まず、DSPy の版・optuna 有無が再現メタにある。
+- 依存: T4-01 の効果確認。ゲート G4 (判定: 人間): 効果・cost の両立が見込める場合のみ実施。見込めなければ実施せず、理由を T5 に記録する。
+
+## 8. T5 — Phase 5: Research Report (公開報告・受渡し)
+
+### T5-01 campaign report の公開整形 (成功・失敗・限界・再現手順)
+- 振る舞い: Given freeze 済み campaign のとき、When report を公開整形すると、Then 改善率・失敗事例・限界・再現方法 (環境・手順・manifest) が第三者が追試できる粒度で揃う。
+- 受け入れ条件:
+  - [ ] 主・副指標・ベースライン対照・信頼区間/paired 差・カバレッジ・cost/latency・再現メタが揃う。
+  - [ ] 内部実装の断定文がない (RQ1 の表現規約)。
+  - [ ] 制限データの再配布が含まれない。
+- 依存: G2 以降の全 campaign。
+
+### T5-02 validated strategy の export (Kaseifu 受渡し・Rust 互換)
+- 振る舞い: Given sealed で検証された best 戦略のとき、When export すると、Then 安定 schema 版の JSON + golden 生成テスト + 互換メモが `strategies/` に保存され、Python runtime なしで下流が利用できる。
+- 受け入れ条件:
+  - [ ] export JSON が schema 版・hash・campaign manifest を含む。
+  - [ ] compiler の等価性テスト (Python 生成式の golden) が付属する。
+  - [ ] Kaseifu 側の利用条件 (予算・adapter・除外則) が文書化される。destination recommendation・cognitive load の評価は本研究の範囲外として明記される。
+- 依存: T5-01。
+
+### T5-03 README の計画 interface 整合性 (docs→documents 等)
+- 振る舞い: Given 実装確定後の layout のとき、When README を更新すると、Then CLI 例・layout 図・`docs/` 記載が実装・本計画と一致し、「planned, not implemented」の但し書きが実態に合う。
+- 受け入れ条件:
+  - [ ] `docs/` 記載が `documents/` に統一される。
+  - [ ] CLI 例 (`doctor/probe/benchmark/optimize/evaluate`) が実装の `--help` と一致する。不一致は残さない。
+- 依存: T3–T5 の確定。
+
+## 9. 横断タスク (テスト・品質)
+
+- X-01 単体・結合テスト: compiler golden・evaluator 境界・ledger 再開・adapter root 強制・proposer 境界のテストが `tests/` にあり、CI (offline stub) で完走する。
+- X-02 再現性 lint: ledger 必須列欠落・主指標未凍結・sealed 繰返し・内部断定文・unjudged 一律不適合の混入を検出する check が report 生成時または CI で動く。
+- X-03 privacy lint: ledger・report に private 内容・フルパス・認証情報が含まれない検査が CI で動く。
+
+## 10. 未検証・リスクと対応 (実装者が更新すること)
+
+1. 現行 macOS の属性・構文・latency は T1 で確定する。それまで compiler allow-list・timeout は暫定値である。
+2. Robust 実体の入手遅延に備え、T2-01 の代替 manifest 経路を先行させる。入手時期が読めない場合は T1→T3-stub→T2代替の順で進捗を出す。
+3. PyTerrier/Java 不可環境では evaluator を `ir_measures` 直利用に切替える (T0-02 の診断で分岐)。切替えは campaign manifest に記録する。
+4. star 数・報告改善率等の外部数値は本研究の根拠にしない。全効果は開発分割で再測定する。
+
+## 11. 完了の定義 (Phase 1+ 全体)
+
+- [ ] G1–G3 (および該当すれば G4) の gate 記録がある。
+- [ ] 全 campaign の ledger・manifest・report が `experiments/`・`results/` に揃い、第三者が再現手順を辿れる。
+- [ ] Phase 1+ のソースコードが本書のタスク ID と対応づけられ、未実施タスク・スキップ理由 (特に T4b) が記録されている。
+- [ ] 公開報告に失敗事例・限界・ライセンス (MIT 予定 + 第三者条件) が明記されている。
+
+---
+
+*入力文書: `documents/plan.md` (契約)、`README.md` (研究骨子・計画 interface)、`documents/research/related-work.md` (採用根拠)、`documents/design/architecture.md`・`experiment-protocol.md`・`evaluation.md` (設計)。本書の変更は Phase 0 承認後に版上げし、変更理由を残すこと。*
