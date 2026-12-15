@@ -1,0 +1,46 @@
+{
+  "campaign": "benchmark-fallback-2026-12-16",
+  "date": "2026-12-16",
+  "corpus_version": "benchmark-fallback-v1",
+  "corpus_snapshot": "cf39e80d5a306fee",
+  "qrels_dev_sha256": "4f55aea259aac9a2",
+  "qrels_test_sha256": "38b9bfd42533ee0f",
+  "splits": {
+    "dev": [
+      "FB-EN-01",
+      "FB-EN-02",
+      "FB-EN-03",
+      "FB-EN-04",
+      "FB-EN-05",
+      "FB-EN-06",
+      "FB-EN-09",
+      "FB-JA-01"
+    ],
+    "test": [
+      "FB-EN-07",
+      "FB-EN-08",
+      "FB-EN-10",
+      "FB-JA-02"
+    ]
+  },
+  "adapter": "mdfind -onlyin CLI (Spotlight baseline only; bm25/tfidf-stdlib are in-process over full body text)",
+  "metric_engine": {
+    "engine": "ir_measures",
+    "version": "0.4.3"
+  },
+  "budgets": {
+    "max_queries_per_topic": 1,
+    "query_timeout_s": 30,
+    "max_cost_per_topic": 0.0
+  },
+  "fusion": "concat-dedup-first",
+  "unjudged_policy": "report-only",
+  "sealed_runs": 1,
+  "baselines": {
+    "spotlight-a": "frozen strategy A: filename tokens, kMDItemFSName, OR, max_terms 3, max_queries 1. Development + sealed fixed value; keep even if beaten.",
+    "bm25": "stdlib Okapi BM25 (k1=1.2, b=0.75) over full body text (reference.py). External reference; different information/index/compute from Spotlight.",
+    "tfidf": "stdlib TF-IDF cosine over full body text (reference.py). External reference; same caveat as bm25."
+  },
+  "os_build": "25E253",
+  "limitations": "フォールバック corpus は 56 文書・12 topic の小規模合成のため Hit@100 が飽和しやすく、識別力は Robust 実体 (別 campaign) に譲る。本 campaign の価値は評価パイプラインの凍結・固定ベースライン値の記録・report 雛形の固定にある。"
+}

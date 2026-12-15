@@ -1,0 +1,40 @@
+{
+  "campaign": "final-2026-12-16",
+  "date": "2026-12-16",
+  "description": "T5-02 validated-strategy final evaluation: frozen T3 grid-best deterministic strategy on the sealed test split, exactly once. Overall sealed use is the 2nd (1st was the T2 frozen-baseline recording in results/benchmark-2026-12-16/sealed_runs.jsonl). The strategy is NOT adjusted from the sealed result; the outcome is recorded honestly whatever it is.",
+  "validated_strategy": "strategies/validated-fallback-2026-12-16.json",
+  "strategy_hash": "2c5a9f7b6b53f307",
+  "base_manifest": "experiments/benchmark-fallback-2026-12-16.json",
+  "base_manifest_note": "The frozen T2 manifest is the CLI input manifest (hashes, splits, K, budgets verified unchanged). This file is the T5-02 record wrapper and does not replace it.",
+  "corpus_version": "benchmark-fallback-v1",
+  "expected_snapshot": "cf39e80d5a306fee",
+  "qrels_dev": "datasets/benchmark_fallback_qrels_dev.json",
+  "qrels_test": "datasets/benchmark_fallback_qrels_test.json",
+  "qrels_dev_sha256": "4f55aea259aac9a2",
+  "qrels_test_sha256": "38b9bfd42533ee0f",
+  "splits": {
+    "dev": ["FB-EN-01", "FB-EN-02", "FB-EN-03", "FB-EN-04", "FB-EN-05", "FB-EN-06", "FB-EN-09", "FB-JA-01"],
+    "test": ["FB-EN-07", "FB-EN-08", "FB-EN-10", "FB-JA-02"]
+  },
+  "k": 100,
+  "rel_threshold": 1,
+  "primary": "Hit@100",
+  "tiebreak": ["MRR@100", "lower mean latency"],
+  "budgets": {
+    "max_queries_per_topic": 1,
+    "query_timeout_s": 30,
+    "max_cost_per_topic": 0.0
+  },
+  "fusion": "concat-dedup-first",
+  "unjudged_policy": "report-only",
+  "adapter": "mdfind -onlyin CLI",
+  "out_dir": "results/final-2026-12-16/",
+  "sealed_policy": "test split runs exactly once here (overall 2nd sealed use). Reuse refused by the benchmark sealed guard without explicit --allow-repeat-test + recorded reason. T3/T4 executed no sealed runs.",
+  "sealed_reason": "T5-02 validated final evaluation of the frozen deterministic best (overall sealed 2nd use; 1st was the T2 frozen-baseline recording)",
+  "baseline_for_comparison": {
+    "strategy": "strategies/baseline-a.json",
+    "sealed": "results/benchmark-2026-12-16/test.json (spotlight-a: Hit@100 0.5 / MRR@100 0.5, sealed run 1)"
+  },
+  "prohibited": ["adjusting the strategy from the sealed result", "reindex (mdutil -E / mdimport)", "writes/exploration outside the research volume", "changes to probe/benchmark corpora", "changes to the T2 manifest, evaluator, qrels", "redistributing restricted data"],
+  "gate": "G3-referenced final validation (human review pending). G4 was not met (DSPy/MIPRO declined); this evaluation does not revisit G4."
+}

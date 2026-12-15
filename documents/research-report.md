@@ -1,0 +1,183 @@
+# Spotlight Lab 研究報告 (T5-01): フォールバック campaign の公開報告
+
+> 実施日: 2026-12-16。対象: T1–T4 の全 campaign + T5-02 最終 sealed 評価。
+> 日本語で記す。技術識別子・引用は原語のまま。
+> 順序は観測順序としてのみ記録し、Spotlight 内部実装の断定文は含めない (表現規約 lint 済み)。
+> 制限データの再配布は含めない (準備スクリプト + manifest + hash のみ)。
+
+## 1. 要旨
+
+- macOS Spotlight をブラックボックスとして扱い、供給する情報とクエリ生成の最適化で候補取得性能が変わるかを、凍結 campaign で測定した。
+- フォールバック合成 corpus (56 文書・12 topics) 上では、決定論の凍結戦略 (`filename/tokens/3/FSName+TextContent/AND`、hash `2c5a9f7b6b53f307`) が dev Hit@100 1.0 に到達し、sealed test (4 topics) でも Hit@100 1.0 / MRR@100 1.0 を観測した (T2 固定ベースライン sealed 値 Hit@100 0.5 / MRR@100 0.5 からの paired 差 +0.5。n=4 のため Wilson 95% 区間は重なり、一般化の優越主張はしない)。
+- 同時に、フォールバック合成 corpus の識別力不足と Hit@100 飽和、Robust04 実体未入手、実 LLM 効果未測定、G4 未達 (DSPy/MIPRO 見送り) を含む失敗・限界を記録した。本報告の価値は「小規模合成での決定論改善の再現記録」と「置換 campaign への honest な引継ぎ」にある。
+- 成果物: 本報告 / 凍結 validated 戦略 (`strategies/validated-fallback-2026-12-16.json`、golden テスト付き) / 互換メモ (`documents/validated-strategy.md`) / 最終評価一式 (`results/final-2026-12-16/`)。
+
+## 2. 研究課題 (RQ) と回答の所在
+
+| RQ | 問い | 回答の所在 |
+|---|---|---|
+| RQ1 | どの属性・演算子が候補取得・順序・latency に効くか | §3.1 probe 表 (属性可用性・一致意味・boolean・安定性)。内部実装の断定なし |
+| RQ2 | どの入力特徴・クエリ生成が固定予算下の coverage を最大化するか | §3.2–§3.5 (dev Hit@100 主指標、予算超過は失格)。AND+TextContent 形が hard 2 件を拾った |
+| RQ3 | 自律探索は固定・非 LLM 最適化を上回るか | §3.3 同一空間・同一予算の grid/random/stub 対照。grid/random (MRR 0.9) が stub (MRR 0.642) を上回った |
+| RQ4 | 言語・形式・配置・OS 版を超えて汎化するか | 日本語最小対照 (T1–T4 の JA 差分) のみ。英語 Robust と混ぜた平均では結論しない。OS build 別再現は未実施 |
+
+## 3. Campaign 結果
+
+再現メタ (全 campaign 共通): 実機 macOS 26.4.1 (build `25E253`) / arm64、interface は `mdfind -onlyin` CLI、reindex なし。corpus snapshot `cf39e80d5a306fee` (benchmark)、probe corpus digest `ab9ac86abd11fb35`。指標エンジンは `ir_measures` 0.4.3 (不在時は定義一致の stdlib fallback。200 件のランダム差分で一致検証済み)。主指標 Hit@100、tie-break MRR@100→latency 低。K=100、`rel_threshold` 1、fusion `concat-dedup-first`、unjudged `report-only` (Judged@K 併記。0.5 未満は結論割引)。
+
+### 3.1 T1 — Phase 1A probe (観測)
+
+- corpus: `/Volumes/SpotlightLab/corpus` 35 件 (seed 20261216)。coverage 35/35 (100.0%)、初回 poll で収束。除外 0 件。
+- 属性可用性 (観測事実): 取得できたのは `kMDItemFSName` / `kMDItemDisplayName` / `kMDItemTextContent` / `kMDItemContentType` / `kMDItemKind`。`kMDItemTitle` / `kMDItemKeywords` は .txt で 0 件 (`mdls` の欠落と一致)。
+- 一致意味 (観測事実): 完全/前方/後方/部分一致の差分表を記録。`?` は 0 件 (`c*t` は 3 件の陽性対照あり)。`[d]` の差分あり (café)。引用符は escaping 通過・実行可 (0 件)。
+- boolean (観測事実): AND/OR/grouped が直交設計と一致。空結果は `empty-result`、filler OR の 10 件は `over-broad` として ledger に記録。
+- テキスト・文脈 (観測事実): 頻度・長さ・希少語・配置・timestamp・形式の各対照は両文書とも取得 (集合差なし)。日本語は filename `請求書`・本文 `費用` が取得可の一方、`請求書番号` 等の本文語は 0 件 (同一文書の ASCII 語は取得可)。tokenizer 内部の断定はしない。
+- 安定性 (観測事実): 同一クエリ 10 回で集合一致率 1.0・観測順序一致率 1.0。p50 約 0.046s、p95 約 0.048–0.049s。新規ファイルの索引反映は別途試験で約 2–3s (事前確認 12–15s)。既定 timeout (coverage 180s / query 30s) は保守的なまま据え置く。
+- 表: `results/probe-2026-12-16/` (`SUMMARY.md`、`results.md`、`coverage.json`、各 `*.json`、`manifest.json`、`ledger.jsonl` 87 行)。
+
+### 3.2 T2 — Phase 2 benchmark (評価基盤・ベースライン)
+
+- corpus: `/Volumes/SpotlightLab/benchmark` 56 文書・12 topics (EN 10 + JA 2、easy 8 + hard 4、seed 20261217)。coverage 56/56 (100.0%)。dev 8 / test 4 (topic 単位・事前凍結)。
+- dev (8 topics): spotlight-a (strategy A) Hit@100 0.875 / MRR@100 0.875 / Judged@100 0.688。bm25・tfidf は Hit@100 1.0 (Judged@100 ≈ 0.05 のため結論割引の警告付き)。
+- test/sealed (4 topics、sealed 1 回目=固定ベースライン記録): spotlight-a Hit@100 0.500 / MRR@100 0.500 / Judged@100 0.375 / empty 0.5。bm25・tfidf は Hit@100 1.0 (Judged@100 ≈ 0.05)。
+- BM25/TF-IDF 参照系は Spotlight と情報・索引・計算が異なる外部参照であり、一致を前提にしない。README §1 の歴史値は統制比較ではないためベースラインに転用していない。
+- sealed 再実行ガードの動作を確認 (2 回目は拒否)。report 雛形を固定 (`report.py`、固定列順・Judged・除外率・sealed 回数・未記入警告)。
+- Wilson 95% 区間 (参考): dev baseline-a 7/8 → [0.53, 0.98]。sealed baseline-a 2/4 → [0.15, 0.85]。
+
+### 3.3 T3 — Phase 3 research loop (同一空間・同一予算の対照)
+
+- 凍結空間 32 通り、予算 max_trials 12 / wallclock 900s / cost 0、dev 固定。3 proposer が各 13 行 (baseline + 12 提案) の ledger を残した。予算消化: trials 13/13、wallclock 4–7s/900s、cost 0/0。sealed 新規実行なし。
+- grid best (trial 3、`2c5a9f7b6b53f307`、`filename/tokens/3/FSName+TextContent/AND`): dev Hit@100 1.0 / MRR@100 0.9。
+- random best (trial 4、`f4f82b8889769b75`、`filename/tokens/5/FSName+TextContent/AND`): dev Hit@100 1.0 / MRR@100 0.9 (filename 語が 2 語のため max_terms 3/5 は同動作の等価例。単純な 3 を凍結対象とした)。
+- stub best (trial 11、`cb086d79d2867073`、`filename+body/tfidf/5/FSName+TextContent/OR`): dev Hit@100 1.0 / MRR@100 0.642。stub の principled 順は operator を変えないため AND に届かず、fallback 采样でも予算内に AND+TextContent を引けなかった (stub の operator 変異なし弱点の特定)。
+- 採否例: Hit@100 改善 ∧ 制約 pass ∧ 未試行で採択、Hit 同値・MRR 劣位で棄却、再提案は `already_tested` で破棄。実機 39 試行中 crash 0。
+- 観測順序の不安定 (正直な記録): 同一クエリ (baseline OR) の dev MRR が benchmark 時 0.875 → optimize 時 0.575 に変動した (Hit@100 は 0.875 で安定)。T1 安定性 probe (連続 10 回・一致率 1.0) と矛盾せず、短時間の連続実行は安定だが時間を置くと順序が変わる。MRR の tie-break は順序ノイズを含むため、採否の主根拠は Hit@100 とする。
+
+### 3.4 T4 — Phase 4 対照 (PRF-inspired / query2doc-inspired)
+
+- T3 grid best を anchor とする dev-only campaign (4 行=anchor+3 arms)。T2 manifest は不変 (新規 P2 分岐、arm 上限 `max_queries_per_topic: 2` は全 arm 同一)。sealed 未実行。cost 全 arm 0.0、wallclock 2.3s/900s。
+- anchor (`none`): Hit@100 1.0 / MRR@100 0.9。`q2d-distill` (stub): Hit@100 1.0 / MRR@100 1.0 (採択。FB-EN-01 が rank 5→1)。`q2d-naive` (stub): Hit@100 0.0 (index にない marker 語の AND 付加で全 topic 空結果)。`prf`: Hit@100 0.875 / MRR@100 0.875 (FB-EN-01 で feedback drift。latency 平均 0.17s ≈ 3x)。
+- 日本語差分 3/3 (例: distill は `請求書番号` を付加。sealed の FB-JA-02 には触れていない)。exact RM3 等価の主張なし (lint で強制)。
+- 限界 (正直な記録): 実 LLM API は未使用 (鍵なし・v1 client 未実装) のため実 LLM 効果は未測定。distill の勝ちは source 語彙 echo の stub 人工物であり LLM の証拠ではない。naive の崩壊も stub marker の人工物を含む。dev Hit@100 は anchor 時点で飽和 (1.0) している。
+- G4 判定: 未達のため DSPy/MIPRO は導入せず (`pyproject.toml` / `uv.lock` 不変)。理由・残課題は `results/optimization-2026-12-16/g4-decision.json` に記録。
+
+### 3.5 T5-02 最終 sealed 評価 (sealed 全体 2 回目)
+
+- 凍結対象の選定: T3 grid best の決定論戦略を 1 つ凍結した (`strategies/validated-fallback-2026-12-16.json`、hash `2c5a9f7b6b53f307`)。T4 stub `q2d-distill` (MRR 1.0) は stub 人工物であり実 LLM の証拠ではないため validated として採用しない。選定の全文は `documents/validated-strategy.md` および sidecar `.meta.json`。
+- 実行: `benchmark run --split test` を新規 out-dir (`results/final-2026-12-16/`) で 1 回のみ。T2 の固定ベースライン記録 (sealed 1 回目) とは別の最終評価であり、全体で sealed 使用は 2 回 (各 dir の `sealed_runs.jsonl` に 1 件ずつ)。T3/T4 では sealed 未実行。sealed 結果を見て戦略を調整していない。
+- 結果 (test 4 topics、snapshot 一致、coverage 1.0、engine `ir_measures` 0.4.3): validated Hit@100 1.0 / MRR@100 1.0 / Judged@100 1.0 / empty 0.0 / 除外 0.0 / latency mean 約 0.094s / cost 0.0。
+- 対照 (T2 baseline-a sealed 値): Hit@100 0.5 / MRR@100 0.5 / Judged@100 0.375 / empty 0.5 / latency mean 約 0.049s。paired Hit@100 差 (validated−baseline): FB-EN-07 0、FB-EN-08 0、FB-EN-10 +1、FB-JA-02 +1、平均 +0.5。hard 2 件 (EN filename-mismatch・JA hard) が miss→hit に変わった。
+- 不確かさ: Wilson 95% 区間は validated 4/4 → [0.51, 1.0]、baseline-a 2/4 → [0.15, 0.85] で重なる。n=4 のため、改善は「4 topics 上の観測された paired 差」として報告し、一般化の優越主張はしない。
+- 付随観測: dev 再測定では Hit@100 1.0 (一致) / MRR@100 1.0 (T3 時 0.9 から変動。同一 hash・同一 snapshot のため、観測順序の変動と判断する)。latency は AND・2 fields のため baseline-a sealed の約 2x。
+- 記録: `results/final-2026-12-16/` (`dev.json`・`test.json`・`coverage.json`・`meta.json`・`report.md`・`sealed_runs.jsonl`・`final-evaluation.json`)、record manifest `experiments/final-2026-12-16.json`。
+
+## 4. ベースライン対照表
+
+| 対照 | dev Hit@100 | sealed Hit@100 | 条件差の注意 |
+|---|---|---|---|
+| Spotlight baseline (strategy A) | 0.875 | 0.500 | 固定値として常時残す。素朴戦略 (filename tokens / FSName / OR) |
+| Validated (T3 grid best 凍結) | 1.0 | 1.0 | 決定論・実 adapter 測定。sealed は T5-02 の 1 回のみ |
+| BM25 (stdlib 参照系) | 1.0 | 1.0 | 全文テキスト上の外部参照。Judged@100 ≈ 0.05 のため結論割引。一致前提なし |
+| TF-IDF (stdlib 参照系) | 1.0 | 1.0 | 同上 |
+| random best (T3) | 1.0 | — (未実行) | 同一空間・同一予算。grid と等価形 |
+| grid best (T3) | 1.0 | — (validated として §3.5 で実行) | 同一空間・同一予算 |
+| stub best (T3) | 1.0 (MRR 0.642) | — | OR 経路に残留。operator 変異なし弱点 |
+| PRF-inspired (T4) | 0.875 | — | feedback drift 1 件。latency 約 3x |
+| query2doc-inspired distill (T4 stub) | 1.0 (MRR 1.0) | — | stub 人工物。実 LLM の証拠ではない |
+| query2doc-inspired naive (T4 stub) | 0.0 | — | AND 過剰限定。崩壊の一因は stub marker の人工物 |
+
+— は sealed 未実行 (dev-only)。sealed 実行は T2 baseline 記録と T5-02 最終評価の計 2 回のみ。
+
+## 5. 失敗事例・限界 (必須記載)
+
+1. フォールバック合成 corpus の識別力不足と Hit@100 飽和: 56 文書・12 topics の小規模合成のため dev Hit@100 が T3 時点で 1.0 に飽和し、LLM 拡張の Hit 超過の見込みを立てられない。識別力は Robust 実体 (別 campaign) に譲る。
+2. Robust04 実体未入手 (NIST agreement) と置換 campaign 未実施: `datasets/robust04_manifest.json` は `pending-entity`。後継 `disks45/nocr` の選択・取得手順のみ記録した。
+3. Kaseifu 導出未入手: 入手 or 再導出の文書化が残課題。README §1 の歴史値は統制比較ではないため転用していない。
+4. 実 LLM 効果未測定 (stub のみ・API キーなし・remote client 未実装): q2d 系の結果は stub 経路の検証であり、実 LLM 擬似文書が助けになるか・無効か・hallucinate するかは未測定。
+5. G4 未達で DSPy/MIPRO 見送り: 主指標飽和・stub 勝ちの人工物・費用対効果が立たないため導入せず。重い依存も追加しない。
+6. stub の operator 変異なし弱点: principled 順が operator を変えないため AND 系に届かない。
+7. PRF の feedback drift: 初回上位が非適合の場合に拡張語で適合を除外する事例 (FB-EN-01) を観測した。
+8. naive 連結の崩壊 (stub 人工物を含む): index にない marker 語の AND 付加で全空。蒸留の価値の対照にはなるが、実 LLM 素朴連結の定量化ではない。
+9. MRR の観測順序不安定: 同一 hash・同一 snapshot の再測定で dev MRR が 0.875→0.575 (T3 時)、0.9→1.0 (T5 時) と変動した (Hit@100 は安定)。MRR tie-break は順序ノイズを含む。
+10. Java/PyTerrier 不可: doctor は `java.status: "unavailable"` (stub runtime)・PyTerrier 未検出と報告した。Terrier 経路は不可のため stdlib 参照系で代替し、scikit-learn 追加を見送った。
+11. 参照系の Judged@100 の低さ: BM25/TF-IDF の Judged@100 ≈ 0.05 のため、その Hit@100 1.0 には結論割引の警告が付く。
+
+## 6. 再現手順 (第三者が追試できる粒度)
+
+```bash
+# 0. 前提: macOS + uv。Python は uv 管理の 3.12 を使う
+uv sync --frozen
+uv run spotlight-lab doctor   # "ok": true を確認
+
+# 1. research volume の mount (未 mount の場合。承認済み sparseimage のみ)
+hdiutil attach ~/.local/share/spotlight-lab/SpotlightLab.sparseimage
+
+# 2. T1 probe (fixture 生成→coverage→実行)
+uv run spotlight-lab probe make-fixtures
+uv run spotlight-lab probe coverage
+uv run spotlight-lab probe run --out-dir results/probe-YYYY-MM-DD --repeats 10
+
+# 3. T2 benchmark (corpus 生成→coverage→dev 実行→report)
+uv run python datasets/prepare_robust04.py   # 実体不在のため exit 2 + pending-entity manifest が正常
+uv run spotlight-lab benchmark make-corpus
+uv run spotlight-lab benchmark coverage
+uv run spotlight-lab benchmark run --split dev
+# sealed test は固定ベースライン記録として 1 回のみ実行済み。再実行はガードが拒否する
+uv run spotlight-lab benchmark run --split test
+uv run spotlight-lab benchmark report --in-dir results/benchmark-2026-12-16
+
+# 4. T3 optimize (dev のみ。sealed を実行しない)
+uv run spotlight-lab optimize --proposer grid --out-dir results/optimize-YYYY-MM-DD-grid
+uv run spotlight-lab optimize --proposer random --out-dir results/optimize-YYYY-MM-DD-random
+uv run spotlight-lab optimize --proposer stub --out-dir results/optimize-YYYY-MM-DD-stub
+
+# 5. T4 対照 (dev のみ。sealed を実行しない)
+uv run spotlight-lab optimize \
+  --config configs/optimize-t4-dev-2026-12-16.json \
+  --strategy strategies/optimize-fallback-dev-2026-12-16-grid-best.json \
+  --proposer grid --out-dir results/optimization-YYYY-MM-DD
+
+# 6. T5-02 最終評価 (sealed 1 回のみ。新規 out-dir。戦略調整なし)
+uv run spotlight-lab benchmark run --split dev --strategy strategies/validated-fallback-2026-12-16.json --out-dir results/final-YYYY-MM-DD
+uv run spotlight-lab benchmark run --split test --strategy strategies/validated-fallback-2026-12-16.json --out-dir results/final-YYYY-MM-DD \
+  --repeat-reason "T5-02 validated final evaluation (overall sealed 2nd use)"
+
+# 7. テスト (core は標準ライブラリのみ。eval extra で指標委譲の差分も実行)
+uv run pytest
+uv sync --extra eval --frozen && uv run pytest
+```
+
+- 凍結 manifest: `experiments/benchmark-fallback-2026-12-16.json` (T2)、`experiments/optimization-t4-2026-12-16.json` (T4)、`experiments/final-2026-12-16.json` (T5-02 record)、`configs/optimize-fallback-dev-2026-12-16.json` / `configs/optimize-t4-dev-2026-12-16.json`。
+- 再現メタ: OS build `25E253`、snapshot `cf39e80d5a306fee`、seed (probe 20261216 / benchmark 20261217 / optimize 20261216)、metric engine `ir_measures` 0.4.3 (stdlib fallback と parity 検証済み)、schema 版 1 (+T4 addendum)。
+- 禁止: `mdutil -E` 等の reindex、volume 外への書込み・探索、probe/benchmark corpus の変更、T2 manifest・evaluator・qrels の変更、制限データ本体の repo 配置。
+
+## 7. ゲート状態と完了の定義 (§11) との対応
+
+| ゲート/定義 | 状態 |
+|---|---|
+| G1 (T1 probe・人間レビュー) | 実施記録と検証で進行。表・coverage 手順・timeout・allow-list 案が `results/probe-2026-12-16/` に揃っている。人間レビュー待ち |
+| G2 (T2 benchmark・人間レビュー) | 実施記録と検証で進行。主指標・tie-break・制約・dev/test が凍結 manifest にある。人間レビュー待ち |
+| G3 (T3 loop・人間+review) | 実施記録と検証で進行。stub/random/grid が dev で完走し best・ledger・report が再現した。人間レビュー待ち。LLM 有効化は G3 後の opt-in のまま |
+| G4 (T4b MIPRO・人間) | 未達。DSPy/MIPRO 見送り (理由は §3.4 および `g4-decision.json`) |
+| 全 campaign の ledger・manifest・report が `experiments/`・`results/` に揃い再現手順を辿れる | [x] (T1/T2/T3×3/T4/最終評価。各 `report.md`・`manifest.json`・`ledger.jsonl` あり) |
+| ソースコードがタスク ID と対応づけられ、未実施・スキップ理由 (特に T4b) が記録されている | [x] (T4-02 未実施=G4 未達として記録。本報告 §3.4・§5) |
+| 公開報告に失敗事例・限界・ライセンスが明記されている | [x] (失敗・限界は §5。ライセンス: プロジェクト code は MIT 予定、第三者 data/model は各条件に従う。README §License 参照。制限データ本体は repo に置かない) |
+
+## 8. 横断チェック (X-01–X-03 相当) の結果
+
+- X-01 テスト: core 環境 `uv run pytest` → 142 passed + 3 skipped。eval extra (`uv sync --extra eval --frozen`) → 145 passed (委譲差分 3 件が実行)。T5 追加は golden 3 件 (`tests/test_validated_export.py`)。既存 T0–T4 テストは全て通過 (破壊なし)。
+- X-02 再現性 lint: optimizer ledger 43 行 (T3 39 + T4 4) の必須列・hash・判定を検証通過。probe ledger 87 行は privacy 検査通過 (行 shape は probe 固有)。sealed 実行回数は benchmark dir 1 + final dir 1 = 全体 2 (T3/T4 で新規なし)。主指標は凍結 manifest に固定。内部断定文 lint は全 `report.md`・本報告で検出なし。unjudged は `report-only` 運用であり、一律不適合扱いの混入なし (Judged@K 併記・0.5 未満警告)。
+- X-03 privacy lint: 全 ledger 行の privacy 検査通過 (相対 relpath のみ)。新規 T5 ファイル (`results/final-2026-12-16/*`、export JSON/meta、record manifest) に private 内容・フルパス (home 等)・認証情報の混入なし。manifest 内の `/Volumes/SpotlightLab/benchmark` は T2 manifest と同じ指定 research-volume 根であり private ではない。
+- `uv run spotlight-lab doctor` → `ok: true`。`uv.lock` 不変 (`uv sync --frozen` 整合あり、依存追加なし)。
+
+## 9. 残課題
+
+1. G1–G3 の人間レビュー (凍結案: coverage 手順・timeout・allow-list・主指標・dev/test 分割)。
+2. Robust04 実体の入手 (NIST agreement) と置換 campaign の実施。Kaseifu 導出文書の入手 or 再導出手順の文書化。
+3. 実 LLM q2d の測定 (API キー・no-body prompt 設計・provider client・cost-bearing campaign)。非飽和 split/corpus での G4 再訪 (auto=light から、dev/test 分離を維持)。
+4. MRR tie-break の順序ノイズに対する反復測定・分散記録の運用化。
+5. destination recommendation・cognitive load の評価は本研究の範囲外であり、別途設計が必要 (Kaseifu 側の利用条件は `documents/validated-strategy.md` §2–§3)。
+
+---
+
+*入力文書: `documents/plan.md`、`README.md`、`documents/research/related-work.md`、`documents/design/{architecture,experiment-protocol,evaluation}.md`、`experiments/*.json`、`configs/*.json`、`results/**/report.md`・`summary.json`・`sealed_runs.jsonl`、`results/optimization-2026-12-16/g4-decision.json`。本報告の数値は上記からの観測事実であり、内部実装の断定を含まない。*

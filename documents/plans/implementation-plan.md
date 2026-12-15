@@ -350,6 +350,27 @@ T5 (Report・export・Kaseifu 受渡し)
   - [ ] CLI 例 (`doctor/probe/benchmark/optimize/evaluate`) が実装の `--help` と一致する。不一致は残さない。
 - 依存: T3–T5 の確定。
 
+### T5 実施記録 (2026-12-16)
+
+> 受け入れ条件の定義は §8 の通り (変更なし)。本節は T5-01–T5-03 の実施結果の記録である。
+> G1–G3 判定は人間レビュー待ち。G4 は未達 (DSPy/MIPRO 見送り)。sealed 結果を見て戦略を調整していない。
+
+- 実機: macOS 26.4.1 (build 25E253) / arm64、interface は `mdfind -onlyin` CLI。reindex なし。probe corpus・benchmark corpus・evaluator・qrels・budget・既存 campaign 結果に変更なし。T0–T4 の成果物 (`results/` 既存分・`strategies/` 既存分・`experiments/`・`configs/` 等) を破壊していない (本記録は追加のみ)。
+- T5-01 公開報告: `documents/research-report.md` (日本語。主・副指標、ベースライン対照、paired 差 + Wilson 95% 区間、Judged@K・coverage・除外率、latency/cost、再現メタ、失敗・限界 11 件、再現手順、G1–G4 状態、§11 対応、残課題)。表現規約 lint で断定文なしを確認。制限データの再配布なし。
+- T5-02 export と最終 sealed 評価:
+  - 凍結対象の選定: T3 grid best の決定論戦略 (`filename/tokens/3/FSName+TextContent/AND`、dev Hit@100 1.0 / MRR@100 0.9 を実 adapter で実測) を 1 つ凍結。T3 random best は等価形のため単純な 3 を採り、T4 stub `q2d-distill` (MRR@100 1.0) は stub 人工物であり実 LLM の証拠ではないため validated として採用しない。根拠は `documents/validated-strategy.md` と sidecar に記録。
+  - 成果物: `strategies/validated-fallback-2026-12-16.json` (schema 版 1・hash `2c5a9f7b6b53f307` 付き。`_export` は `_` 始まりコメントのため hash 不変) + sidecar `.meta.json` (選定根拠・manifest 参照・予算・adapter・除外則・out-of-scope) + golden テスト `tests/test_validated_export.py` (3 件。compiler 決定論出力の固定) + 互換メモ `documents/validated-strategy.md` (Kaseifu 利用条件・Rust 互換注意・destination recommendation / cognitive load は範囲外と明記。Python runtime なしで利用できる JSON interface)。
+  - 最終評価: `benchmark run --split test` を新規 out-dir (`results/final-2026-12-16/`) で 1 回のみ実行 (T2 の固定ベースライン記録とは別の最終評価。全体で sealed 使用は 2 回目: 各 dir の `sealed_runs.jsonl` に 1 件ずつ。T3/T4 では未実行)。record manifest `experiments/final-2026-12-16.json`、結果記録 `results/final-2026-12-16/final-evaluation.json`。
+  - 最終 sealed 結果 (test 4 topics、snapshot 一致、coverage 1.0、engine `ir_measures` 0.4.3): validated Hit@100 1.0 / MRR@100 1.0 / Judged@100 1.0 / empty 0.0 / 除外 0.0 / latency mean 約 0.094s / cost 0.0。T2 baseline-a sealed 値 (Hit@100 0.5 / MRR@100 0.5) との paired 差は平均 +0.5 (FB-EN-10・FB-JA-02 が miss→hit)。Wilson 95% 区間は validated [0.51, 1.0] vs baseline [0.15, 0.85] で重なるため、一般化の優越主張はせず観測 paired 差として報告した。dev 再測定は Hit@100 1.0 (一致) / MRR@100 1.0 (T3 時 0.9 から変動。同一 hash・同一 snapshot のため観測順序の変動と判断)。
+- T5-03 README 整合: ステータス行を実施済み範囲と残課題の記述に更新し、layout 図を実際の構成 (`src/spotlight_lab/*`、`configs/`、`datasets/`、`strategies/`、`experiments/`、`results/`、`tests/`、`documents/`、`program.md`、`uv.lock` 等) に合わせ、CLI 例を実際の `--help` と一致させた (`doctor` / `probe` / `benchmark` / `optimize`。存在しない `evaluate --strategy ... --split test` は残さない。sealed 経路は `benchmark run --split test`)。`docs/` 記載を `documents/` に統一。動機・RQ・方法論・引用・ライセンス等の既存内容は保持し、過大な性能主張はしていない (Roadmap 末尾も測定条件限定の記述に更新)。最終報告と setup へのリンクを追加。差分メモ (`documents/notes/readme-docs-diff.md`) に解消を記録。
+- 検証結果:
+  - `uv run pytest` → core 142 passed + 3 skipped (T5 golden 3 件を含む。T0–T4 分を破壊せず)。`uv sync --extra eval --frozen` → 145 passed。`uv.lock` 不変 (`uv sync --frozen` 整合あり、依存追加なし)。
+  - `uv run spotlight-lab doctor` → `ok: true`。
+  - 横断チェック: optimizer ledger 43 行の必須列・privacy 検査通過、probe ledger 87 行の privacy 検査通過、全 report の断定文 lint 検出なし、新規 T5 ファイルの privacy 混入なし、sealed 計 2 (benchmark dir 1 + final dir 1)。結果は最終報告 §8 に含めた。
+- G1–G4 の状態: G1–G3 は実施記録と検証で進行したが人間レビュー待ち。G4 は未達 (DSPy/MIPRO 見送り)。
+- 完了の定義 (§11) との対応: ledger・manifest・report は `experiments/`・`results/` に揃い再現手順を辿れる [x]。ソースコードはタスク ID と対応づけられ、T4-02 未実施= G4 未達として記録 [x]。公開報告に失敗事例・限界・ライセンス (MIT 予定 + 第三者条件。制限データ本体は repo 外) を明記 [x]。G1–G3 の gate 記録は実施記録としてあるが人間レビュー待ちであることを正直に残す。
+- 残課題: G1–G3 人間レビュー、Robust04 実体入手と置換 campaign、Kaseifu 導出の入手 or 再導出、実 LLM q2d 測定と非飽和条件での G4 再訪、MRR 反復測定の運用化 (詳細は最終報告 §9)。
+
 ## 9. 横断タスク (テスト・品質)
 
 - X-01 単体・結合テスト: compiler golden・evaluator 境界・ledger 再開・adapter root 強制・proposer 境界のテストが `tests/` にあり、CI (offline stub) で完走する。

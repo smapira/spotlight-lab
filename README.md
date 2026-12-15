@@ -4,7 +4,7 @@
 
 An independent research project for characterizing Spotlight's observable retrieval behavior and automatically optimizing the information and queries supplied to it.
 
-Status: Research proposal / pre-implementation. Commands and repository layout below are planned interfaces, not implemented features.
+Status: Implemented through Phase 5 (T0–T5) on the fallback synthetic benchmark. The harness below is implemented and exercised end to end (probe → benchmark → optimize → contrast → sealed final evaluation → validated export); remaining gaps are honestly recorded, not claimed away: the TREC Robust04 entity is not obtained (NIST agreement required), real-LLM rewriting is unmeasured (stub path only), and DSPy/MIPRO was declined (G4 not met). See [documents/research-report.md](documents/research-report.md) for the full report and [documents/setup.md](documents/setup.md) for reproduction steps.
 
 ## 1. Motivation
 
@@ -177,43 +177,53 @@ Maximize development Hit@100 subject to fixed candidate, query, latency and cost
 
 Compare native Spotlight queries, deterministic query generators, random/grid optimization and LLM-proposed optimization. Use BM25 and TF-IDF as external reference retrievers and explicitly report differences in information availability, indexing and computation. No assumption that Spotlight should match BM25 under all conditions.
 
-## 8. Proposed Repository Layout
+## 8. Repository Layout (implemented)
 
 ```text
 spotlight-lab/
 ├── README.md
 ├── program.md               # Agent research rules and stopping criteria
-├── pyproject.toml
+├── pyproject.toml           # Core stdlib-only; eval/dev layered via uv
+├── uv.lock                  # Reproduction ground truth (committed)
+├── .python-version          # 3.12 (uv-managed)
 ├── configs/                 # Frozen campaign configs and strategy schemas
 ├── src/spotlight_lab/
-│   ├── probe.py              # Controlled experiments
+│   ├── __init__.py             # Package marker
+│   ├── cli.py                # spotlight-lab entry point
+│   ├── doctor.py             # Environment diagnosis
+│   ├── probe.py              # Controlled experiments (+ fixtures.py)
 │   ├── spotlight.py          # Read-only search adapter
 │   ├── compiler.py           # Structured strategies to query expressions
 │   ├── features.py           # Filename, text and metadata extraction
 │   ├── evaluator.py          # Fixed metrics and constraints
+│   ├── reference.py          # Stdlib BM25/TF-IDF external references
+│   ├── benchmark.py          # Fallback benchmark campaigns + sealed guard
+│   ├── report.py             # Fixed-shape campaign reports
+│   ├── ledger.py             # Append-only trial ledger
 │   ├── optimizer.py          # Trial orchestration and baseline optimizers
-│   └── proposer.py           # Optional local/remote LLM proposer
+│   ├── proposer.py           # Optional local/remote LLM proposer (+ stub)
+│   ├── rewriters.py          # PRF/query2doc-inspired expansion (Phase 4)
+│   └── contrast.py           # Arm-contrast tables (Phase 4)
 ├── datasets/                # Preparation scripts, manifests, synthetic fixtures
-├── strategies/              # Versioned accepted and rejected strategies
+├── strategies/              # Versioned accepted and rejected strategies (+ validated export)
 ├── experiments/             # Probe definitions and campaign manifests
 ├── results/                 # Trial summaries, diagnostics and reports
-├── tests/
-└── docs/
+├── tests/                   # Offline-first unit/integration tests
+└── documents/               # Design, research, planning and setup docs
 ```
 
-Python is proposed for the research harness because of its scientific tooling. A stable strategy schema and JSON interface keep it independent of the Rust-based Kaseifu implementation. The validated strategy can later be ported to Rust or exposed through a library without a Python runtime dependency.
+Python is proposed for the research harness because of its scientific tooling. A stable strategy schema and JSON interface keep it independent of the Rust-based Kaseifu implementation. The validated strategy can later be ported to Rust or exposed through a library without a Python runtime dependency. The frozen export is [`strategies/validated-fallback-2026-12-16.json`](strategies/validated-fallback-2026-12-16.json) with its handoff memo at [`documents/validated-strategy.md`](documents/validated-strategy.md).
 
-### Planned CLI
+### CLI (implemented)
 
 ```bash
-spotlight-lab doctor
-spotlight-lab probe --config configs/probe.toml
-spotlight-lab benchmark --strategy strategies/baseline.json --split dev
-spotlight-lab optimize --config configs/campaign.toml --trials 100
-spotlight-lab evaluate --strategy strategies/best.json --split test
+spotlight-lab doctor [--volume /Volumes/SpotlightLab] [--format json|text]
+spotlight-lab probe {make-fixtures,coverage,run,list} [--root ...] [--repeats 10] [--out-dir ...]
+spotlight-lab benchmark {make-corpus,coverage,run,report} [--split dev|test] [--strategy ...] [--out-dir ...]
+spotlight-lab optimize [--config ...] [--strategy ...] [--proposer stub|random|grid|remote] [--out-dir ...] [--trials N]
 ```
 
-The above commands describe the intended interface, not currently available binaries.
+Run `spotlight-lab <command> --help` for the exact arguments. Sealed evaluation uses `benchmark run --split test` (there is no separate `evaluate` command); reuse is refused by the sealed guard without an explicit recorded reason. See §9 and [`documents/setup.md`](documents/setup.md).
 
 ## 9. Reproducibility and Agent Boundaries
 
@@ -229,7 +239,7 @@ Use an isolated research corpus and read-only search operations. Never allow aut
 - Phase 3: Evaluate DSPy MIPRO prompt optimization if warranted; validate on sealed test sets.
 - Phase 4: Export validated strategies for Kaseifu; separately evaluate destination recommendation and human cognitive workload.
 
-No performance improvement is claimed until experiments are completed.
+Measured gains are reported only for the measured conditions in [`documents/research-report.md`](documents/research-report.md) (fallback synthetic corpus, n=4 sealed topics with overlapping intervals); no general superiority is claimed.
 
 ## References
 

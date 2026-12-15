@@ -1,0 +1,1 @@
+{"split": "test", "prior_runs": 0, "repeat": false, "reason": "T5-02 validated final evaluation of the frozen deterministic best (overall sealed 2nd use; 1st was the T2 frozen-baseline recording)", "manifest": "benchmark-fallback-2026-12-16", "snapshot": "cf39e80d5a306fee", "qrels_sha256": "38b9bfd42533ee0f"}

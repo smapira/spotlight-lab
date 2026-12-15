@@ -1,0 +1,24 @@
+{
+  "schema_version": 1,
+  "source": ["filename"],
+  "extractor": "tokens",
+  "max_terms": 3,
+  "fields": ["kMDItemFSName", "kMDItemTextContent"],
+  "operator": "AND",
+  "max_queries": 1,
+  "match": "substring",
+  "modifiers": "cd",
+  "rewriter": "none",
+  "rewriter_params": {},
+  "_export": {
+    "strategy_hash": "2c5a9f7b6b53f307",
+    "schema": "configs/strategy-schema-v1.json (schema_version 1; rewriter defaults per configs/strategy-schema-v1-t4-addendum.json)",
+    "source_campaign": "optimize-fallback-2026-12-16 (proposer grid, trial 3)",
+    "source_ledger": "results/optimize-2026-12-16-grid/ledger.jsonl",
+    "base_manifest": "experiments/benchmark-fallback-2026-12-16.json",
+    "dev_metrics_ref": "results/optimize-2026-12-16-grid/summary.json (dev Hit@100 1.0 / MRR@100 0.9)",
+    "final_evaluation": "results/final-2026-12-16/ (T5-02 sealed final evaluation; sealed test overall 2nd use)",
+    "compat_doc": "documents/validated-strategy.md",
+    "note": "Underscore-prefixed keys are comments (compiler ignores them); the strategy body above validates unchanged and hashes identically with or without this block."
+  }
+}

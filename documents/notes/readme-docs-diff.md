@@ -12,3 +12,7 @@
 
 - 本計画 (`documents/plans/implementation-plan.md` T5-03) で README 側を追従修正する。T5-03 は実装確定後 (T3–T5 確定後) のタスクであり、T0 では本メモの記録に留める。
 - 上記以外の README §8 記載 (layout・CLI 例) は計画 interface として維持し、実装との整合性確認も T5-03 で行う。
+
+## 解消 (T5-03、2026-12-16)
+
+- README §8 を実装の実態に更新し、`docs/` 記載は `documents/` に統一した。CLI 例は実際の `--help` と一致させ (`doctor` / `probe` / `benchmark` / `optimize`。`evaluate` コマンドは存在しないため sealed 経路は `benchmark run --split test` と記載)、ステータス行を実施済み範囲と残課題の記述に置き換えた。最終報告 (`documents/research-report.md`) と setup (`documents/setup.md`) へのリンクを追加した。

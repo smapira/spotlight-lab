@@ -1,0 +1,46 @@
+{
+  "strategy_file": "strategies/validated-fallback-2026-12-16.json",
+  "strategy_hash": "2c5a9f7b6b53f307",
+  "hash_recipe": "SHA256 of the canonical strategy body (normalized via compiler.validate_strategy, default rewriter stripped, json.dumps sort_keys=True ensure_ascii=False utf-8), first 16 hex chars. Underscore-prefixed keys (e.g. _export) are comments and do not enter the hash.",
+  "schema_version": 1,
+  "schema_files": [
+    "configs/strategy-schema-v1.json",
+    "configs/strategy-schema-v1-t4-addendum.json"
+  ],
+  "selection": {
+    "chosen": "T3 grid best (filename/tokens/3/FSName+TextContent/AND, rewriter none)",
+    "dev_observed": "dev Hit@100 1.0 / MRR@100 0.9 (results/optimize-2026-12-16-grid/summary.json, trial 3; metric engine ir_measures 0.4.3)",
+    "candidates_compared": [
+      "T3 grid best: dev Hit@100 1.0 / MRR@100 0.9 (deterministic, real Spotlight adapter measurement)",
+      "T3 random best: dev Hit@100 1.0 / MRR@100 0.9 (filename/tokens/5/FSName+TextContent/AND; max_terms 5 behaves identically to 3 here because filename terms are 2 tokens, so the simpler max_terms 3 grid form was frozen)",
+      "T3 stub best: dev Hit@100 1.0 / MRR@100 0.642 (OR path; stub never varies the operator, so it never reached AND)",
+      "T4 stub q2d-distill: dev Hit@100 1.0 / MRR@100 1.0 — NOT adopted as validated: stub pseudo-docs deterministically echo source vocabulary, so the MRR win is a stub artifact and says nothing about real-LLM behavior (real-LLM effect unmeasured: no API key, no remote client)",
+      "T4 prf: dev Hit@100 0.875 (feedback drift on FB-EN-01, ~3x latency); T4 q2d-naive: dev Hit@100 0.0 (AND over-constraint with stub marker terms, partly a stub artifact)"
+    ],
+    "rationale": "The frozen strategy is the simplest deterministic form that reached the dev ceiling on the real adapter, with no stub/LLM dependency and no rewriter machinery. Full comparison is recorded in documents/research-report.md.",
+    "frozen_body_note": "Only the non-underscore keys are the frozen strategy. The _export block and this sidecar carry hashes and references without changing the hash."
+  },
+  "campaign_manifests": {
+    "base": "experiments/benchmark-fallback-2026-12-16.json",
+    "final_evaluation": "experiments/final-2026-12-16.json",
+    "dev_optimization": "configs/optimize-fallback-dev-2026-12-16.json"
+  },
+  "budgets": {
+    "max_queries_per_topic": 1,
+    "query_timeout_s": 30,
+    "max_cost_per_topic": 0.0,
+    "k": 100
+  },
+  "adapter": "mdfind -onlyin CLI over the isolated benchmark corpus root (read-only; reindex forbidden)",
+  "fusion": "concat-dedup-first",
+  "unjudged_policy": "report-only (Judged@K reported alongside; low-coverage conclusions are discounted)",
+  "exclusion_rule": "exclude the input (source) document from its own result set",
+  "final_evaluation": {
+    "out_dir": "results/final-2026-12-16/",
+    "sealed": "test split, 1 run (overall sealed use: 2nd; 1st was the T2 frozen-baseline recording)",
+    "sealed_record": "results/final-2026-12-16/sealed_runs.jsonl + results/final-2026-12-16/final-evaluation.json"
+  },
+  "compat_doc": "documents/validated-strategy.md",
+  "runtime": "Downstream consumers use this JSON interface only; no Python runtime is required.",
+  "out_of_scope": "Destination recommendation and human cognitive-workload evaluation are outside this study (see documents/validated-strategy.md and documents/research-report.md)."
+}
