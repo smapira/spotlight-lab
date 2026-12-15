@@ -1,0 +1,33 @@
+{
+  "schema_version": 1,
+  "source": [
+    "filename"
+  ],
+  "extractor": "tokens",
+  "max_terms": 3,
+  "fields": [
+    "kMDItemFSName",
+    "kMDItemTextContent"
+  ],
+  "operator": "AND",
+  "max_queries": 1,
+  "match": "substring",
+  "modifiers": "cd",
+  "_meta": {
+    "campaign": "optimize-fallback-2026-12-16",
+    "proposer": "grid",
+    "trial": 3,
+    "strategy_hash": "2c5a9f7b6b53f307",
+    "dev_metrics": {
+      "Hit@1": 0.875,
+      "Hit@10": 1.0,
+      "Hit@100": 1.0,
+      "Recall@100": 1.0,
+      "MRR@100": 0.9,
+      "nDCG@100": 0.9381410611888925,
+      "Judged@100": 0.9285714285714286
+    },
+    "source_ledger": "results/optimize-2026-12-16-grid/ledger.jsonl",
+    "note": "Dev-only optimized strategy (dev Hit@100 1.0). Sealed test NOT executed (separate command). Keep baseline-a.json even if beaten."
+  }
+}

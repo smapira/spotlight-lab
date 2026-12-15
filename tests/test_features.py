@@ -1,0 +1,38 @@
+"""Features (term extraction) tests. Offline."""
+
+from spotlight_lab import benchmark, features
+
+STRATEGY_A = {
+    "schema_version": 1, "source": ["filename"], "extractor": "tokens",
+    "max_terms": 3, "fields": ["kMDItemFSName"], "operator": "OR", "max_queries": 1,
+}
+
+
+def test_filename_tokens_preserves_benchmark():
+    spec = benchmark.build_spec(benchmark.BENCHMARK_SEED)
+    texts = dict(spec["files"])
+    terms = features.extract_terms(STRATEGY_A, "bmk-en-01-harbor-invoice-src.txt", texts)
+    assert terms == benchmark.filename_terms("bmk-en-01-harbor-invoice-src.txt", 3)
+
+
+def test_body_adds_key_and_tfidf_reranks():
+    spec = benchmark.build_spec(benchmark.BENCHMARK_SEED)
+    texts = dict(spec["files"])
+    strat = dict(STRATEGY_A, source=["filename", "body"], max_terms=5)
+    tokens = features.extract_terms(strat, "bmk-en-09-quay-receipt-src.txt", texts)
+    assert len(tokens) <= 5
+    # Body carries the topic key shared with relevants.
+    key = spec["topics"]["FB-EN-09"]["key"]
+    assert any(part in tokens for part in key.lower().split("-"))
+    tfidf = features.extract_terms(dict(strat, extractor="tfidf"),
+                                   "bmk-en-09-quay-receipt-src.txt", texts)
+    assert len(tfidf) <= 5
+    assert not any(t.startswith("bmcov") for t in tokens + tfidf)
+    assert any(part in tfidf for part in key.lower().split("-") if len(part) >= 2)
+
+
+def test_metadata_contributes_nothing_documented():
+    spec = benchmark.build_spec(benchmark.BENCHMARK_SEED)
+    texts = dict(spec["files"])
+    only_meta = dict(STRATEGY_A, source=["metadata"])
+    assert features.extract_terms(only_meta, "bmk-en-01-harbor-invoice-src.txt", texts) == []

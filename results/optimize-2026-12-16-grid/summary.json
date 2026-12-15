@@ -1,0 +1,64 @@
+{
+  "campaign": "optimize-fallback-2026-12-16",
+  "proposer": "grid",
+  "n_trials": 13,
+  "n_accepted": 4,
+  "n_rejected": 9,
+  "n_discarded": 0,
+  "n_crashed": 0,
+  "stop_reason": "max_trials 12 reached",
+  "budgets": {
+    "max_trials": 12,
+    "max_wallclock_s": 900,
+    "max_cost_total": 0.0,
+    "note": "max_trials counts optimizer proposals after the baseline anchor (total ledger rows = max_trials+1). Checked before every trial; exhaustion freezes and seals best. CLI --trials may only shrink this."
+  },
+  "budget_consumption": {
+    "trials_used": 13,
+    "trials_budget": 13,
+    "wallclock_s": 6.6755177499726415,
+    "wallclock_budget_s": 900.0,
+    "cost_total": 0.0,
+    "cost_budget": 0.0
+  },
+  "best_trial": 3,
+  "best_strategy": {
+    "schema_version": 1,
+    "source": [
+      "filename"
+    ],
+    "extractor": "tokens",
+    "max_terms": 3,
+    "fields": [
+      "kMDItemFSName",
+      "kMDItemTextContent"
+    ],
+    "operator": "AND",
+    "max_queries": 1,
+    "match": "substring",
+    "modifiers": "cd"
+  },
+  "best_strategy_hash": "2c5a9f7b6b53f307",
+  "best_metrics": {
+    "aggregate": {
+      "Hit@1": 0.875,
+      "Hit@10": 1.0,
+      "Hit@100": 1.0,
+      "Recall@100": 1.0,
+      "MRR@100": 0.9,
+      "nDCG@100": 0.9381410611888925,
+      "Judged@100": 0.9285714285714286
+    },
+    "n_scored": 8,
+    "n_excluded_or_disqualified": 0,
+    "exclusions_by_reason": {},
+    "metric_engine": {
+      "engine": "ir_measures",
+      "version": "0.4.3"
+    }
+  },
+  "metric_engine": {
+    "engine": "ir_measures",
+    "version": "0.4.3"
+  }
+}

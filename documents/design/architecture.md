@@ -205,6 +205,26 @@ spotlight-lab/
 - `.venv` 運用: `.venv/` は `.gitignore` で追跡対象外。実行は `uv run` 経由 (`uv run spotlight-lab doctor`、`uv run pytest`) とし、直接の system python 呼び出しやグローバル pip install をしない。エントリポイントは `[project.scripts]` の `spotlight-lab` (`src/spotlight_lab/cli.py:main`)。
 - PyTerrier / Java は必須依存にせず、`spotlight-lab doctor` で有無を診断する (related-work §5 の「Java 必須にしない」判断を継承)。evaluator の `ir_measures` 直利用への切替えは campaign manifest に記録する (implementation-plan §10-3)。
 - 決定 D11 (T2, 2026-12-16): BM25/TF-IDF 参照系は stdlib 実装 (`reference.py`) とし、scikit-learn を eval extra に追加しない。採用理由: Java 不可で Terrier 経路が動かず、56 文書規模に重いバイナリ依存は不要で、式の監査容易性を優先した。代替案 (scikit-learn 追加) は Robust 置換 campaign で corpus 規模が増えた場合に再検討する。
+
+## 8. T3 決定 (2026-12-16, Phase 3: Autonomous Research Loop)
+
+- 決定 D12 (strategy schema v1 正式化): 必須 7 鍵 (`schema_version/source/extractor/max_terms/fields/operator/max_queries`) + 任意 2 鍵 (`match` 既定 `substring`、`modifiers` 既定 `cd`) とし、`_` 始まりをコメントとして無視、それ以外の未知鍵・未知属性・型/値域外・予算超過・未 escaping を実行前に拒否する (`compiler.validate_strategy` + `check_budgets`。詳細は `configs/strategy-schema-v1.json`)。
+  - 採用理由: T1 の golden 出力 (A→A′、既定 `substring`/`cd`) を変えずに検証を厳格化し、旧版 v1 (任意鍵なし) が既定値へ migrate して再実行できる (`migrate_strategy`)。agent が shell を直接叩く経路は作らず、compiler 出力のみ adapter へ渡す。
+  - 代替案: (a) 未知鍵を黙って無視。却下理由: typo 戦略の混入・budget 改変の隠れ経路になる。(b) 版上げで旧 hash を破棄。却下理由: 再実行可能性が崩れる。正規形 hash は任意鍵の既定値を含めて安定化する。
+  - トレードオフ: 正規形に既定値を含むため T2 以前の非公式 hash と値は変わる。T2 ledger が strategy hash を使っていないため実害なし。
+- 決定 D13 (trial ledger): 追記専用 JSONL + `strategy_hash` による `already_tested` 重複抑止 (判定を問わず既出 hash は再実行せず `discarded` 記録) + crash/timeout の `crashed`/`discarded` 記録・revert。必須列は README §9 / program.md §5 の列挙通り。出力参照は corpus 相対 relpath のみ (絶対パス・本文・認証情報は `assert_privacy_safe` が拒否)。DB を見送りファイル追記 + hash 中心を継続 (D6 の継承)。
+  - 採用理由: 数十試行規模では git 管理・人間可読・Rust 下流受渡しが容易で、resume が先頭からの追記再開で足りる。
+  - 代替案: SQLite 中心。将来の並列 shard 時に再検討。
+- 決定 D14 (optimizer 予算): `max_trials` (baseline 後の提案数。総行数 = +1)・`max_wallclock_s`・`max_cost_total` を config 必須化し、毎試行前に検査。上限到達で freeze し best を seal。`--trials` は縮小のみ可 (拡大拒否)。split は dev 固定で、test を渡す config は起動拒否。sealed 実行経路を持たない (別コマンド `benchmark run --split test` のみ)。
+  - 採用理由: LLM loop の暴走・課金事故・test-set tuning を構造的に塞ぐ (P6/E4 の実装化)。
+  - トレードオフ: 上限が tight だと探索不足になる。`summary.json` に予算消化率を必須記載し次 campaign の根拠にする。
+- 決定 D15 (search space): フォールバック凍結空間は 32 通り (`source` 2 × `extractor` 2 × `max_terms` {3,5} × `fields` 2 × `operator` 2 × `max_queries` {1})。`metadata`/`dir` は schema 有効だが当該 corpus に情報がないため空間から除外 (理由を config に記録)。`max_queries` は凍結予算に合わせて 1 に固定。
+  - 採用理由: RQ3 の同一空間・同一予算の対照 (random/grid vs stub) を測れる最小の識別空間。`fields` に `TextContent` を含めたのは hard (filename-mismatch) 対策の仮説を検証するため。
+- 決定 D16 (term extraction): `features.py` が `source` × `extractor` を決定論的に写像する。`filename` + `tokens` は `benchmark.filename_terms` と byte 一致 (baseline A 保存)。`body` は key・語彙を含む本文順トークン。`tfidf` は同一候補の tf-in-source × idf 並替え。per-file coverage token (`bmcovNNN`) は idf が最大になるため抽出対象外 (自己除外後に空になる罠の除去)。
+  - 採用理由: baseline 再現と hard 対策 (body key) の両立。代替案 (corpus 全文の素朴連結) は filler 語の混入で精度が落ちるため不採用。
+- 決定 D17 (proposer 抽象): `LLMProvider` 相当の `create_proposer(stub/random/grid/remote)` を置き、既定は無課金・決定論の stub。stub は A→A′ の単一 mutation 順 (body 追加→tfidf→max_terms 5→TextContent 追加) を優先し、尽きたら決定論 fallback 采样する。入力は開発診断の bounded 要約のみ (上位成功/失敗各 k 件・文字数上限。sealed を渡す引数自体がない)。`prompt_hash`・token/cost を毎試行記録。remote は `remote_enabled + SPOTLIGHT_LAB_LLM_API_KEY` の明示 opt-in がなければ stub 相当 (`remote-unavailable`) で完走し、本文・絶対パス・認証情報を prompt に載せない。sealed/evaluator/budget 変更の示唆は `validate_proposal` が拒否する (素朴な `budget` 言及は許容し、`change the budget` 等の変更提案のみ拒否する)。
+  - 採用理由: RQ3 の対照を同一 loop で回し、鍵なし CI・無効環境でも完走させる (D7 の継承)。
+  - トレードオフ: 抽象層の保守が増えるが HTTP 薄層 + stub の最小形に留める (LangChain 等は持ち込まない)。
 ---
 
 *関連文書: `documents/research/related-work.md` (採用根拠)、`documents/design/experiment-protocol.md` (実験運用)、`documents/design/evaluation.md` (指標・ベースライン)、`documents/plans/implementation-plan.md` (Phase 1 以降のタスク分解)。*

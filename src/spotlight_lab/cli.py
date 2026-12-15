@@ -1,4 +1,4 @@
-"""Command-line interface: `spotlight-lab doctor` (T0-02) + `probe` (T1)."""
+"""Command-line interface: `spotlight-lab doctor` (T0) + `probe` (T1) + `benchmark` (T2) + `optimize` (T3)."""
 
 from __future__ import annotations
 
@@ -27,7 +27,7 @@ def default_benchmark_root(volume: str = DEFAULT_VOLUME) -> str:
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="spotlight-lab",
-        description="Spotlight Lab research harness (Phase 1 probe).",
+        description="Spotlight Lab research harness (probe/benchmark/optimize).",
     )
     sub = parser.add_subparsers(dest="command", required=True)
     doctor = sub.add_parser(
@@ -149,6 +149,41 @@ def build_parser() -> argparse.ArgumentParser:
     brep.add_argument("--in-dir", default="results/benchmark-2026-12-16")
     brep.add_argument("--out", default=None,
                       help="Report path (default: <in-dir>/report.md).")
+    opt = sub.add_parser(
+        "optimize",
+        help="Phase 3 autonomous research loop on dev only (random/grid/stub).",
+        description=(
+            "Run propose→validate→execute→record→adopt on the dev split "
+            "until the frozen budgets exhaust, then freeze the best. "
+            "Sealed test is never executed here (use benchmark run --split test)."
+        ),
+    )
+    opt.add_argument("--config",
+                     default="configs/optimize-fallback-dev-2026-12-16.json",
+                     help="Frozen optimize campaign config (default: %(default)s).")
+    opt.add_argument("--manifest",
+                     default=None,
+                     help="Base benchmark manifest (default: from optimize config).")
+    opt.add_argument("--root", default=None,
+                     help="Benchmark corpus root (default: <volume>/benchmark).")
+    opt.add_argument("--members",
+                     default="datasets/benchmark_fallback_members.json")
+    opt.add_argument("--qrels-dev",
+                     default="datasets/benchmark_fallback_qrels_dev.json")
+    opt.add_argument("--strategy", default="strategies/baseline-a.json",
+                     help="Baseline anchor strategy (default: frozen strategy A).")
+    opt.add_argument("--proposer",
+                     choices=("stub", "random", "grid", "remote"),
+                     default=None,
+                     help="Proposer (default: from optimize config).")
+    opt.add_argument("--out-dir", default=None,
+                     help="Output dir (default: results/<campaign>-<proposer>).")
+    opt.add_argument("--trials", type=int, default=None,
+                     help="Cap optimizer proposals (must be <= config max_trials; budgets can only shrink, never expand).")
+    opt.add_argument("--engine", choices=("auto", "ir-measures", "stdlib"),
+                     default="auto")
+    opt.add_argument("--remote-enabled", action="store_true",
+                     help="Allow the remote proposer path (still needs SPOTLIGHT_LAB_LLM_API_KEY; otherwise it degrades to no-cost stub-equivalent).")
     return parser
 
 
@@ -191,6 +226,8 @@ def run(argv: list[str] | None = None) -> int:
         return run_probe(args)
     if args.command == "benchmark":
         return run_benchmark(args)
+    if args.command == "optimize":
+        return run_optimize(args)
     raise AssertionError(f"unhandled command: {args.command}")  # pragma: no cover
 
 
@@ -486,6 +523,102 @@ def regenerate_report(args) -> int:
     out.write_text(report["markdown"], encoding="utf-8")
     print(json.dumps({"out": str(out), "warnings": report["warnings"]},
                      indent=2, ensure_ascii=False))
+    return 0
+
+
+def run_optimize(args) -> int:
+    """Phase 3 optimizer entry point (dev only; sealed never runs here)."""
+    import copy
+
+    from . import benchmark as benchmark_mod
+    from . import optimizer as optimizer_mod
+    from . import probe as probe_mod
+
+    try:
+        optimize_config = optimizer_mod.load_campaign_config(args.config)
+    except (ValueError, FileNotFoundError, OSError) as exc:
+        print(f"optimize-refused: {exc}")
+        return 2
+    if optimize_config.get("split") != "dev":
+        print("optimize-refused: optimizer runs on dev only "
+              "(sealed test is a separate command)")
+        return 2
+    manifest_path = args.manifest or optimize_config.get("base_manifest")
+    base_manifest = json.loads(Path(manifest_path).read_text(encoding="utf-8"))
+    corpus_root = args.root or base_manifest.get("corpus_root") or default_benchmark_root()
+    members = json.loads(Path(args.members).read_text(encoding="utf-8"))
+    dev_qrels = json.loads(Path(args.qrels_dev).read_text(encoding="utf-8"))
+    baseline_strategy = json.loads(Path(args.strategy).read_text(encoding="utf-8"))
+
+    # Frozen qrels guard: dev qrels must match the base manifest hash.
+    actual_dev = benchmark_mod.qrels_hash(dev_qrels)
+    expected_dev = base_manifest.get("qrels_dev_sha256", "")
+    if expected_dev and actual_dev != expected_dev:
+        print(f"qrels-mismatch: dev {actual_dev!r} != manifest {expected_dev!r}")
+        return 2
+
+    # --trials may only shrink the frozen budget, never expand it.
+    if args.trials is not None:
+        if int(args.trials) <= 0:
+            print("optimize-refused: --trials must be positive")
+            return 2
+        if int(args.trials) > int(optimize_config["budgets"]["max_trials"]):
+            print("optimize-refused: --trials exceeds frozen max_trials "
+                  f"({args.trials} > {optimize_config['budgets']['max_trials']}); "
+                  "budgets can only shrink")
+            return 2
+        optimize_config = copy.deepcopy(optimize_config)
+        optimize_config["budgets"]["max_trials"] = int(args.trials)
+
+    proposer_name = args.proposer or optimize_config.get("proposer", "stub")
+    out_dir = args.out_dir or f"results/{optimize_config.get('campaign')}-{proposer_name}"
+    out_path = Path(out_dir)
+
+    # Coverage gate: scored trials require full coverage (same rule as T2).
+    coverage = probe_mod.measure_coverage(
+        corpus_root, {"files": members["files"]},
+        interval_s=float(base_manifest.get("coverage_interval_s", 5.0)),
+        timeout_s=float(base_manifest.get("coverage_timeout_s", 180.0)))
+    (out_path).mkdir(parents=True, exist_ok=True)
+    (out_path / "coverage.json").write_text(
+        json.dumps(coverage, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    if not coverage.get("converged"):
+        print(json.dumps({"out_dir": str(out_path), "coverage": coverage},
+                         indent=2, ensure_ascii=False))
+        return 1
+    snapshot = benchmark_mod.corpus_snapshot(corpus_root)
+    if snapshot["digest"] != base_manifest.get("expected_snapshot"):
+        print(f"snapshot-mismatch: on-disk {snapshot['digest']!r} != "
+              f"manifest {base_manifest.get('expected_snapshot')!r}")
+        return 2
+    corpus_texts = benchmark_mod.read_corpus_texts(corpus_root)
+    engine = {"auto": None, "ir-measures": True, "stdlib": False}[args.engine]
+    from . import spotlight as spotlight_mod
+
+    summary = optimizer_mod.run_campaign(
+        optimize_config=optimize_config, base_manifest=base_manifest,
+        dev_qrels=dev_qrels, corpus_texts=corpus_texts, corpus_root=corpus_root,
+        corpus_snapshot=snapshot["digest"], qrels_sha256=actual_dev,
+        coverage=float(coverage.get("coverage", 0.0)), os_build=_os_build(),
+        out_dir=out_path, search_fn=spotlight_mod.search,
+        baseline_strategy=baseline_strategy, proposer_name=proposer_name,
+        seed=int(optimize_config.get("seed", 20261216)),
+        use_ir_measures=engine, remote_enabled=bool(args.remote_enabled))
+    print(json.dumps({
+        "campaign": summary.get("campaign"),
+        "proposer": summary.get("proposer"),
+        "out_dir": str(out_path),
+        "n_trials": summary.get("n_trials"),
+        "accepted": summary.get("n_accepted"),
+        "rejected": summary.get("n_rejected"),
+        "discarded": summary.get("n_discarded"),
+        "crashed": summary.get("n_crashed"),
+        "stop_reason": summary.get("stop_reason"),
+        "best_trial": summary.get("best_trial"),
+        "best_hash": summary.get("best_strategy_hash"),
+        "best_metrics": (summary.get("best_metrics") or {}).get("aggregate", {}),
+        "budget_consumption": summary.get("budget_consumption"),
+    }, indent=2, ensure_ascii=False))
     return 0
 
 

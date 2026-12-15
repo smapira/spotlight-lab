@@ -1,0 +1,64 @@
+{
+  "campaign": "optimize-fallback-2026-12-16",
+  "date": "2026-12-16",
+  "description": "T3 autonomous research loop on the frozen fallback benchmark (dev only). Same space + same budget for random/grid/stub contrast (evaluation E3/RQ3). Sealed test is never executed here.",
+  "base_manifest": "experiments/benchmark-fallback-2026-12-16.json",
+  "base_corpus_root": "/Volumes/SpotlightLab/benchmark",
+  "members": "datasets/benchmark_fallback_members.json",
+  "qrels_dev": "datasets/benchmark_fallback_qrels_dev.json",
+  "baseline_strategy": "strategies/baseline-a.json",
+  "split": "dev",
+  "split_note": "optimizer uses dev only. Sealed test split is unreachable from the optimizer (separate benchmark run --split test command).",
+  "budgets": {
+    "max_trials": 12,
+    "max_wallclock_s": 900,
+    "max_cost_total": 0.0,
+    "note": "max_trials counts optimizer proposals after the baseline anchor (total ledger rows = max_trials+1). Checked before every trial; exhaustion freezes and seals best. CLI --trials may only shrink this."
+  },
+  "search_space": {
+    "source": [
+      [
+        "filename"
+      ],
+      [
+        "filename",
+        "body"
+      ]
+    ],
+    "extractor": [
+      "tokens",
+      "tfidf"
+    ],
+    "max_terms": [
+      3,
+      5
+    ],
+    "fields": [
+      [
+        "kMDItemFSName"
+      ],
+      [
+        "kMDItemFSName",
+        "kMDItemTextContent"
+      ]
+    ],
+    "operator": [
+      "OR",
+      "AND"
+    ],
+    "max_queries": [
+      1
+    ],
+    "_note": "32 combos. metadata/dir excluded: fallback corpus has no per-file metadata layout (schema-valid but uninformative here; documented, not silently dropped). max_queries fixed to 1 to match the frozen per-topic budget."
+  },
+  "selection": "dev Hit@100 improvement AND constraints pass AND untried; tie MRR@100 then lower mean latency (evaluator.compare_for_selection). Rejections recorded with reasons.",
+  "proposer": "stub",
+  "proposer_note": "stub/random/grid share the same space and budget. stub is the default (deterministic, offline, zero cost). remote requires explicit --remote-enabled plus SPOTLIGHT_LAB_LLM_API_KEY and degrades to stub-equivalent offline.",
+  "seed": 20261216,
+  "diagnostics": {
+    "top_k": 2,
+    "max_chars": 2000,
+    "hypothesis_chars": 200
+  },
+  "gate": "G3 (human+review): stub/random/grid loops complete on dev with reproducible best/ledger/report. LLM enablement only after G3 opt-in."
+}

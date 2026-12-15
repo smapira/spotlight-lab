@@ -1,0 +1,642 @@
+"""Trial orchestration with deterministic baselines (T3-03, arch D6/D13/D14).
+
+Loop: propose → validate → execute → record → adopt → budget-check, until
+``max_trials`` / wall-clock / API-cost exhaustion, then freeze and seal the
+best. Adoption is deterministic (dev Hit@100 improvement ∧ constraints
+pass ∧ untried; tie MRR@100 → lower latency via
+``evaluator.compare_for_selection``). Rejections carry reasons; crashes /
+timeouts become ``crashed`` rows and revert to the incumbent.
+
+Boundaries (program.md): dev split only (test configs refused), sealed
+evaluation only via the separate ``benchmark run --split test`` path,
+budgets frozen per campaign and checked every trial, duplicate strategies
+skipped via canonical hash (``already_tested``) without double execution.
+
+Standard library only.
+"""
+
+from __future__ import annotations
+
+import datetime
+import hashlib
+import json
+import time
+from pathlib import Path
+
+from . import compiler as compiler_mod
+from . import evaluator as evaluator_mod
+from . import ledger as ledger_mod
+from . import proposer as proposer_mod
+
+REQUIRED_BUDGET_KEYS = ("max_trials", "max_wallclock_s", "max_cost_total")
+DECISION_FOR_DUPLICATE = ledger_mod.DECISION_DISCARDED
+REASON_ALREADY_TESTED = "already_tested"
+
+
+def default_search_space() -> dict:
+    """Frozen fallback search space (32 combos; see campaign config)."""
+    return {
+        "source": [["filename"], ["filename", "body"]],
+        "extractor": ["tokens", "tfidf"],
+        "max_terms": [3, 5],
+        "fields": [["kMDItemFSName"], ["kMDItemFSName", "kMDItemTextContent"]],
+        "operator": ["OR", "AND"],
+        "max_queries": [1],
+    }
+
+
+def space_size(space: dict) -> int:
+    n = 1
+    for dim in ("source", "extractor", "max_terms", "fields", "operator", "max_queries"):
+        n *= len(space[dim])
+    return n
+
+
+def load_campaign_config(path) -> dict:
+    """Load + validate a frozen optimize config (budgets required)."""
+    raw = json.loads(Path(path).read_text(encoding="utf-8"))
+    for key in ("campaign", "base_manifest", "split", "budgets", "search_space"):
+        if key not in raw:
+            raise ValueError(f"optimize config missing required key: {key}")
+    if raw["split"] != "dev":
+        raise ValueError(
+            f"optimizer runs on dev only (sealed test is a separate command); got split={raw['split']!r}"
+        )
+    budgets = raw["budgets"]
+    for key in REQUIRED_BUDGET_KEYS:
+        if key not in budgets:
+            raise ValueError(f"optimize config budgets missing required key: {key}")
+    if int(budgets["max_trials"]) <= 0:
+        raise ValueError("max_trials must be positive")
+    if float(budgets["max_wallclock_s"]) <= 0:
+        raise ValueError("max_wallclock_s must be positive")
+    if float(budgets["max_cost_total"]) < 0:
+        raise ValueError("max_cost_total must be non-negative")
+    space = raw["search_space"]
+    for dim in ("source", "extractor", "max_terms", "fields", "operator", "max_queries"):
+        if dim not in space or not space[dim]:
+            raise ValueError(f"search_space missing/empty dimension: {dim}")
+    # Validate every grid combo compiles (fail fast on bad space).
+    combos = proposer_mod.enumerate_space(space)
+    if not combos:
+        raise ValueError("search_space enumerates to nothing")
+    return raw
+
+
+def _manifest_config_for(base_manifest: dict) -> evaluator_mod.ManifestConfig:
+    from . import benchmark as benchmark_mod
+
+    return benchmark_mod.manifest_config(base_manifest)
+
+
+def _execute_strategy(
+    strategy: dict,
+    *,
+    dev_qrels: dict,
+    corpus_texts: dict,
+    corpus_root,
+    search_fn,
+    k: int,
+    idf: dict | None = None,
+) -> tuple:
+    """Run one strategy over all dev topics; return (rankings, queries, latencies, errors).
+
+    Uses only compiler output for the adapter (no direct shell). Adapter
+    exceptions become per-topic errors with empty rankings (never a crash
+    of the campaign itself).
+    """
+    from . import features as features_mod
+
+    root_path = Path(corpus_root)
+    normalized = compiler_mod.validate_strategy(strategy)
+    if idf is None:
+        idf = features_mod.build_idf(corpus_texts)
+    rankings: dict = {}
+    queries: dict = {}
+    latencies: dict = {}
+    errors: dict = {}
+    num_queries = normalized["max_queries"]
+    for topic_id, info in dev_qrels.items():
+        source = info["source"]
+        try:
+            terms = features_mod.extract_terms(strategy, source, corpus_texts, idf=idf)
+            compiled = compiler_mod.compile_strategy(strategy, terms)
+            per_topic_ranking: list = []
+            seen: set = set()
+            latency = 0.0
+            for query in compiled:
+                result = search_fn(root_path, query)
+                latency += float(getattr(result, "latency_s", 0.0))
+                for abspath in getattr(result, "paths", []):
+                    try:
+                        rel = Path(abspath).resolve().relative_to(root_path.resolve()).as_posix()
+                    except (ValueError, OSError):
+                        continue
+                    if rel not in seen:
+                        seen.add(rel)
+                        per_topic_ranking.append(rel)
+            # Self-exclusion + K truncation follow the frozen fusion rule.
+            prepared = evaluator_mod.prepare_ranking(per_topic_ranking, source, k)
+            rankings[topic_id] = prepared["ranking"]
+            queries[topic_id] = compiled
+            latencies[topic_id] = latency
+            errors[topic_id] = ""
+            _ = num_queries  # per-topic query count is len(compiled); checked by evaluator
+        except Exception as exc:  # defensive: per-topic crash, not campaign crash
+            rankings[topic_id] = []
+            queries[topic_id] = []
+            latencies[topic_id] = 0.0
+            errors[topic_id] = f"{type(exc).__name__}: {exc}"
+    return rankings, queries, latencies, errors
+
+
+def _score_rankings(
+    rankings: dict,
+    latencies: dict,
+    dev_qrels: dict,
+    base_manifest: dict,
+    *,
+    corpus_snapshot: str,
+    coverage: float,
+    use_ir_measures,
+) -> dict:
+    from . import benchmark as benchmark_mod
+
+    config = benchmark_mod.manifest_config(base_manifest)
+    qrels_eval = benchmark_mod.qrels_for_evaluator(dev_qrels)
+    sources = benchmark_mod.sources_for_evaluator(dev_qrels)
+    topics = tuple(
+        evaluator_mod.TopicInput(
+            topic_id=tid,
+            ranking=tuple(rankings.get(tid, ())),
+            source_doc=sources[tid],
+            latency_s=float(latencies.get(tid, 0.0)),
+            cost=0.0,
+            num_queries=1,
+        )
+        for tid in dev_qrels
+    )
+    campaign = evaluator_mod.CampaignInput(
+        topics=topics,
+        qrels=qrels_eval,
+        corpus_snapshot=corpus_snapshot,
+        coverage=float(coverage),
+    )
+    return evaluator_mod.evaluate_campaign(campaign, config, use_ir_measures=use_ir_measures)
+
+
+def _constraints_pass(scored: dict) -> tuple:
+    """Return (ok, reason): no exclusions/disqualifications allowed."""
+    if scored.get("n_excluded_or_disqualified"):
+        reasons = scored.get("exclusions_by_reason", {})
+        return False, f"constraints-failed: {reasons}"
+    return True, ""
+
+
+def run_campaign(
+    *,
+    optimize_config: dict,
+    base_manifest: dict,
+    dev_qrels: dict,
+    corpus_texts: dict,
+    corpus_root,
+    corpus_snapshot: str,
+    qrels_sha256: str,
+    coverage: float,
+    os_build: str,
+    out_dir,
+    search_fn,
+    baseline_strategy: dict,
+    proposer_name: str = "stub",
+    seed: int = 0,
+    use_ir_measures=None,
+    clock=None,
+    remote_enabled: bool = False,
+) -> dict:
+    """Run the propose→validate→execute→record→adopt loop to budget exhaustion.
+
+    Resumes from ``out_dir/ledger.jsonl`` when present. Writes ``ledger.jsonl``
+    incrementally plus ``best.json`` / ``summary.json`` / ``manifest.json`` /
+    ``report.md`` on freeze. Returns the summary dict.
+    """
+    from . import features as features_mod
+
+    if optimize_config.get("split") != "dev":
+        raise ValueError("optimizer runs on dev only")
+    budgets = optimize_config["budgets"]
+    max_trials = int(budgets["max_trials"])
+    max_wallclock = float(budgets["max_wallclock_s"])
+    max_cost = float(budgets["max_cost_total"])
+    space = optimize_config["search_space"]
+    k = int(base_manifest.get("k", evaluator_mod.DEFAULT_K))
+    out_path = Path(out_dir)
+    out_path.mkdir(parents=True, exist_ok=True)
+    ledger_path = out_path / "ledger.jsonl"
+
+    rows = ledger_mod.load_ledger(ledger_path)
+    tried = ledger_mod.already_tested_hashes(rows)
+    trial_index = ledger_mod.next_trial_id(rows)
+    clock_fn = clock or time.monotonic
+    start = clock_fn()
+
+    baseline_norm = compiler_mod.validate_strategy(baseline_strategy)
+    baseline_hash = compiler_mod.strategy_hash(baseline_norm)
+    idf = features_mod.build_idf(corpus_texts)
+
+    # Establish the incumbent: latest accepted row, else the frozen baseline
+    # scored once (trial 0) so adoption has a deterministic anchor.
+    best_strategy = baseline_norm
+    best_scored: dict | None = None
+    best_trial: int | None = None
+    cost_total = sum(float(r.get("cost", 0.0)) for r in rows)
+    accepted_row = ledger_mod.best_accepted(rows)
+    if accepted_row is not None:
+        best_strategy = compiler_mod.validate_strategy(accepted_row["strategy"])
+        best_scored = accepted_row["metrics"]
+        best_trial = accepted_row["trial_id"]
+        tried.add(accepted_row["strategy_hash"])
+
+    proposer = proposer_mod.create_proposer(
+        proposer_name, seed=int(optimize_config.get("seed", seed)),
+        remote_enabled=remote_enabled,
+    )
+    stop_reason = ""
+    trials_executed_this_run = 0
+
+    # Baseline anchor when the ledger is empty.
+    if not rows:
+        rankings, queries, latencies, errors = _execute_strategy(
+            baseline_norm, dev_qrels=dev_qrels, corpus_texts=corpus_texts,
+            corpus_root=corpus_root, search_fn=search_fn, k=k, idf=idf)
+        scored = _score_rankings(
+            rankings, latencies, dev_qrels, base_manifest,
+            corpus_snapshot=corpus_snapshot, coverage=coverage,
+            use_ir_measures=use_ir_measures)
+        entry = {
+            "trial_id": 0,
+            "timestamp": datetime.datetime.now(datetime.timezone.utc).isoformat(),
+            "strategy": baseline_norm,
+            "strategy_hash": baseline_hash,
+            "parent_trial": None,
+            "hypothesis": "[baseline] frozen strategy A anchor (dev only; keep even if beaten)",
+            "dataset": {
+                "corpus_version": base_manifest.get("corpus_version"),
+                "corpus_snapshot": corpus_snapshot,
+                "split": "dev",
+                "split_topics": sorted(dev_qrels),
+                "qrels_sha256": qrels_sha256,
+            },
+            "os_build": os_build,
+            "coverage": float(coverage),
+            "adapter": base_manifest.get("adapter", "mdfind -onlyin CLI"),
+            "queries": queries,
+            "outputs_ref": ledger_mod.to_outputs_ref(rankings),
+            "metrics": {"aggregate": scored.get("aggregate", {}), "n_scored": scored.get("n_scored"),
+                        "n_excluded_or_disqualified": scored.get("n_excluded_or_disqualified"),
+                        "exclusions_by_reason": scored.get("exclusions_by_reason", {}),
+                        "metric_engine": scored.get("metric_engine", {})},
+            "latency_s": scored.get("latency_s", {}),
+            "model": "baseline",
+            "model_version": "frozen-a",
+            "prompt_hash": "none",
+            "tokens": 0,
+            "cost": 0.0,
+            "decision": ledger_mod.DECISION_ACCEPTED,
+            "failure_reason": "",
+            "topic_errors": errors,
+            "budgets": budgets,
+        }
+        ledger_mod.append_trial(ledger_path, entry)
+        rows.append(entry)
+        tried.add(baseline_hash)
+        best_strategy, best_scored, best_trial = baseline_norm, entry["metrics"], 0
+        trial_index = 1
+
+    while trial_index < max_trials + 1 and not stop_reason:
+        # Budget inspection happens BEFORE every proposal (no overrun trials).
+        elapsed = clock_fn() - start
+        if elapsed >= max_wallclock:
+            stop_reason = f"wallclock {elapsed:.1f}s >= {max_wallclock}s"
+            break
+        if cost_total > max_cost:
+            stop_reason = f"cost {cost_total} > {max_cost}"
+            break
+        if trial_index > max_trials:
+            stop_reason = f"max_trials {max_trials} reached"
+            break
+
+        summary = proposer_mod.summarize_ledger(rows)
+        summary["tried_hashes"] = sorted(tried)
+        try:
+            proposal = proposer.propose(best_strategy, summary, space, trial_index, best_trial)
+        except Exception as exc:
+            entry = _discard_entry(
+                trial_index, best_trial, budgets, os_build, coverage, base_manifest,
+                corpus_snapshot, dev_qrels, qrels_sha256,
+                hypothesis=f"proposer raised {type(exc).__name__}: {exc}",
+                reason=f"proposer-error: {exc}", model="proposer", model_version="?",
+                prompt_hash="error", tokens=0, cost=0.0)
+            ledger_mod.append_trial(ledger_path, entry)
+            rows.append(entry)
+            trial_index += 1
+            continue
+        try:
+            proposer_mod.validate_proposal(proposal, space)
+            normalized = compiler_mod.validate_strategy(proposal.strategy)
+            compiler_mod.check_budgets(normalized, {"max_queries_per_topic": base_manifest.get("budgets", {}).get("max_queries_per_topic", 1)})
+        except Exception as exc:
+            entry = _discard_entry(
+                trial_index, best_trial, budgets, os_build, coverage, base_manifest,
+                corpus_snapshot, dev_qrels, qrels_sha256,
+                hypothesis=proposal.hypothesis, reason=f"invalid-proposal: {exc}",
+                model=proposal.model, model_version=proposal.model_version,
+                prompt_hash=proposal.prompt_hash, tokens=proposal.tokens, cost=float(proposal.cost),
+                strategy=getattr(proposal, "strategy", {}))
+            ledger_mod.append_trial(ledger_path, entry)
+            rows.append(entry)
+            cost_total += float(proposal.cost)
+            trial_index += 1
+            continue
+        digest = compiler_mod.strategy_hash(normalized)
+        if digest in tried:
+            entry = _discard_entry(
+                trial_index, best_trial, budgets, os_build, coverage, base_manifest,
+                corpus_snapshot, dev_qrels, qrels_sha256,
+                hypothesis=proposal.hypothesis, reason=REASON_ALREADY_TESTED,
+                model=proposal.model, model_version=proposal.model_version,
+                prompt_hash=proposal.prompt_hash, tokens=proposal.tokens, cost=float(proposal.cost),
+                strategy=normalized, strategy_hash=digest)
+            ledger_mod.append_trial(ledger_path, entry)
+            rows.append(entry)
+            cost_total += float(proposal.cost)
+            trial_index += 1
+            continue
+        # Execute under the same budget (adapter failures -> crashed row).
+        try:
+            rankings, queries, latencies, errors = _execute_strategy(
+                normalized, dev_qrels=dev_qrels, corpus_texts=corpus_texts,
+                corpus_root=corpus_root, search_fn=search_fn, k=k, idf=idf)
+            if any(errors.values()):
+                first_err = next(v for v in errors.values() if v)
+                raise RuntimeError(f"adapter-failure: {first_err}")
+            scored = _score_rankings(
+                rankings, latencies, dev_qrels, base_manifest,
+                corpus_snapshot=corpus_snapshot, coverage=coverage,
+                use_ir_measures=use_ir_measures)
+        except Exception as exc:
+            entry = {
+                "trial_id": trial_index,
+                "timestamp": datetime.datetime.now(datetime.timezone.utc).isoformat(),
+                "strategy": normalized,
+                "strategy_hash": digest,
+                "parent_trial": best_trial,
+                "hypothesis": proposal.hypothesis,
+                "dataset": {
+                    "corpus_version": base_manifest.get("corpus_version"),
+                    "corpus_snapshot": corpus_snapshot,
+                    "split": "dev",
+                    "split_topics": sorted(dev_qrels),
+                    "qrels_sha256": qrels_sha256,
+                },
+                "os_build": os_build,
+                "coverage": float(coverage),
+                "adapter": base_manifest.get("adapter", "mdfind -onlyin CLI"),
+                "queries": {},
+                "outputs_ref": {},
+                "metrics": {},
+                "latency_s": {},
+                "model": proposal.model,
+                "model_version": proposal.model_version,
+                "prompt_hash": proposal.prompt_hash,
+                "tokens": proposal.tokens,
+                "cost": float(proposal.cost),
+                "decision": ledger_mod.DECISION_CRASHED,
+                "failure_reason": f"crash: {type(exc).__name__}: {exc}",
+                "budgets": budgets,
+            }
+            ledger_mod.append_trial(ledger_path, entry)
+            rows.append(entry)
+            tried.add(digest)
+            cost_total += float(proposal.cost)
+            trial_index += 1
+            continue
+        ok, constraint_reason = _constraints_pass(scored)
+        candidate_view = {"aggregate": scored["aggregate"], "latency_s": scored["latency_s"]}
+        best_view = {"aggregate": best_scored["aggregate"], "latency_s": best_scored.get("latency_s", {"mean": 0.0})} if isinstance(best_scored, dict) and "aggregate" in best_scored else None
+        if not ok:
+            decision, reason = ledger_mod.DECISION_REJECTED, constraint_reason
+        elif best_view is not None and evaluator_mod.compare_for_selection(candidate_view, best_view, k) <= 0:
+            decision, reason = ledger_mod.DECISION_REJECTED, "no-improvement (Hit@100, tie MRR@100→latency)"
+        else:
+            decision, reason = ledger_mod.DECISION_ACCEPTED, ""
+        entry = {
+            "trial_id": trial_index,
+            "timestamp": datetime.datetime.now(datetime.timezone.utc).isoformat(),
+            "strategy": normalized,
+            "strategy_hash": digest,
+            "parent_trial": best_trial,
+            "hypothesis": proposal.hypothesis,
+            "dataset": {
+                "corpus_version": base_manifest.get("corpus_version"),
+                "corpus_snapshot": corpus_snapshot,
+                "split": "dev",
+                "split_topics": sorted(dev_qrels),
+                "qrels_sha256": qrels_sha256,
+            },
+            "os_build": os_build,
+            "coverage": float(coverage),
+            "adapter": base_manifest.get("adapter", "mdfind -onlyin CLI"),
+            "queries": queries,
+            "outputs_ref": ledger_mod.to_outputs_ref(rankings),
+            "metrics": {"aggregate": scored.get("aggregate", {}), "n_scored": scored.get("n_scored"),
+                        "n_excluded_or_disqualified": scored.get("n_excluded_or_disqualified"),
+                        "exclusions_by_reason": scored.get("exclusions_by_reason", {}),
+                        "metric_engine": scored.get("metric_engine", {})},
+            "latency_s": scored.get("latency_s", {}),
+            "model": proposal.model,
+            "model_version": proposal.model_version,
+            "prompt_hash": proposal.prompt_hash,
+            "tokens": proposal.tokens,
+            "cost": float(proposal.cost),
+            "decision": decision,
+            "failure_reason": reason,
+            "topic_errors": errors,
+            "budgets": budgets,
+        }
+        ledger_mod.append_trial(ledger_path, entry)
+        rows.append(entry)
+        tried.add(digest)
+        cost_total += float(proposal.cost)
+        trials_executed_this_run += 1
+        if decision == ledger_mod.DECISION_ACCEPTED:
+            best_strategy, best_scored, best_trial = normalized, entry["metrics"], trial_index
+        trial_index += 1
+        # Post-trial budget freeze check.
+        if trial_index > max_trials:
+            stop_reason = f"max_trials {max_trials} reached"
+        elif (clock_fn() - start) >= max_wallclock:
+            stop_reason = f"wallclock {clock_fn() - start:.1f}s >= {max_wallclock}s"
+        elif cost_total > max_cost:
+            stop_reason = f"cost {cost_total} > {max_cost}"
+
+    if not stop_reason:
+        stop_reason = f"max_trials {max_trials} reached"
+    summary_out = {
+        "campaign": optimize_config.get("campaign"),
+        "proposer": proposer_name,
+        "n_trials": len(rows),
+        "n_accepted": sum(1 for r in rows if r["decision"] == "accepted"),
+        "n_rejected": sum(1 for r in rows if r["decision"] == "rejected"),
+        "n_discarded": sum(1 for r in rows if r["decision"] == "discarded"),
+        "n_crashed": sum(1 for r in rows if r["decision"] == "crashed"),
+        "stop_reason": stop_reason,
+        "budgets": budgets,
+        "budget_consumption": {
+            "trials_used": len(rows),
+            "trials_budget": max_trials + 1,
+            "wallclock_s": clock_fn() - start,
+            "wallclock_budget_s": max_wallclock,
+            "cost_total": cost_total,
+            "cost_budget": max_cost,
+        },
+        "best_trial": best_trial,
+        "best_strategy": best_strategy,
+        "best_strategy_hash": compiler_mod.strategy_hash(best_strategy),
+        "best_metrics": best_scored,
+        "metric_engine": (best_scored or {}).get("metric_engine", {}) if isinstance(best_scored, dict) else {},
+    }
+    _write_freeze_files(out_path, optimize_config, base_manifest, summary_out, os_build,
+                        corpus_snapshot, qrels_sha256, coverage)
+    return summary_out
+
+
+def _discard_entry(trial_id, parent, budgets, os_build, coverage, base_manifest,
+                   corpus_snapshot, dev_qrels, qrels_sha256, *, hypothesis,
+                   reason, model, model_version, prompt_hash, tokens, cost,
+                   strategy=None, strategy_hash=None) -> dict:
+    if strategy is None:
+        strategy = {"schema_version": 1, "source": ["filename"], "extractor": "tokens",
+                    "max_terms": 3, "fields": ["kMDItemFSName"], "operator": "OR",
+                    "max_queries": 1, "match": "substring", "modifiers": "cd"}
+    if strategy_hash is None:
+        try:
+            strategy_hash = compiler_mod.strategy_hash(strategy)
+        except Exception:
+            strategy_hash = "invalid"
+    return {
+        "trial_id": trial_id,
+        "timestamp": datetime.datetime.now(datetime.timezone.utc).isoformat(),
+        "strategy": strategy,
+        "strategy_hash": strategy_hash,
+        "parent_trial": parent,
+        "hypothesis": hypothesis,
+        "dataset": {
+            "corpus_version": base_manifest.get("corpus_version"),
+            "corpus_snapshot": corpus_snapshot,
+            "split": "dev",
+            "split_topics": sorted(dev_qrels),
+            "qrels_sha256": qrels_sha256,
+        },
+        "os_build": os_build,
+        "coverage": float(coverage),
+        "adapter": base_manifest.get("adapter", "mdfind -onlyin CLI"),
+        "queries": {},
+        "outputs_ref": {},
+        "metrics": {},
+        "latency_s": {},
+        "model": model,
+        "model_version": model_version,
+        "prompt_hash": prompt_hash,
+        "tokens": tokens,
+        "cost": float(cost),
+        "decision": ledger_mod.DECISION_DISCARDED,
+        "failure_reason": reason,
+        "budgets": budgets,
+    }
+
+
+def _write_freeze_files(out_path: Path, optimize_config: dict, base_manifest: dict,
+                        summary: dict, os_build: str, corpus_snapshot: str,
+                        qrels_sha256: str, coverage: float) -> None:
+    from . import evaluator as evaluator_mod
+
+    (out_path / "summary.json").write_text(
+        json.dumps(summary, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    (out_path / "best.json").write_text(
+        json.dumps({"strategy": summary["best_strategy"],
+                    "strategy_hash": summary["best_strategy_hash"],
+                    "trial": summary["best_trial"],
+                    "metrics": summary["best_metrics"],
+                    "campaign": summary["campaign"],
+                    "proposer": summary["proposer"]},
+                   indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    frozen = {
+        "optimize_campaign": optimize_config.get("campaign"),
+        "date": optimize_config.get("date"),
+        "proposer": summary["proposer"],
+        "optimize_config": optimize_config,
+        "base_manifest": optimize_config.get("base_manifest"),
+        "k": base_manifest.get("k"),
+        "rel_threshold": base_manifest.get("rel_threshold"),
+        "fusion": base_manifest.get("fusion"),
+        "unjudged_policy": base_manifest.get("unjudged_policy"),
+        "corpus_snapshot": corpus_snapshot,
+        "qrels_sha256": qrels_sha256,
+        "coverage": coverage,
+        "os_build": os_build,
+        "metric_engine": summary.get("metric_engine", {}),
+        "stop_reason": summary["stop_reason"],
+        "budget_consumption": summary["budget_consumption"],
+        "note": "dev-only optimization. Sealed test only via benchmark run --split test (not executed here).",
+    }
+    (out_path / "manifest.json").write_text(
+        json.dumps(frozen, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    (out_path / "report.md").write_text(
+        build_report(summary, optimize_config, base_manifest, os_build,
+                     corpus_snapshot, coverage) + "\n", encoding="utf-8")
+
+
+def build_report(summary: dict, optimize_config: dict, base_manifest: dict,
+                 os_build: str, corpus_snapshot: str, coverage: float) -> str:
+    k = int(base_manifest.get("k", 100))
+    best_metrics = (summary.get("best_metrics") or {})
+    agg = best_metrics.get("aggregate", {}) if isinstance(best_metrics, dict) else {}
+    lines = [
+        f"# Optimize report: {summary.get('campaign')} ({summary.get('proposer')})",
+        "",
+        f"date: {optimize_config.get('date')} / corpus snapshot {corpus_snapshot} / coverage {float(coverage):.4f} / os_build {os_build}",
+        "",
+        "## Best (dev, deterministic selection)",
+        "",
+        f"- best_trial: {summary.get('best_trial')} / hash `{summary.get('best_strategy_hash')}`",
+        f"- Hit@{k}: {agg.get(f'Hit@{k}', 'TBD')} / MRR@{k}: {agg.get(f'MRR@{k}', 'TBD')} / "
+        f"Recall@{k}: {agg.get(f'Recall@{k}', 'TBD')} / nDCG@{k}: {agg.get(f'nDCG@{k}', 'TBD')} / Judged@{k}: {agg.get(f'Judged@{k}', 'TBD')}",
+        f"- strategy: `{json.dumps(summary.get('best_strategy'), ensure_ascii=False)}`",
+        "",
+        "## Loop summary",
+        "",
+        f"- trials: {summary.get('n_trials')} (accepted {summary.get('n_accepted')} / rejected {summary.get('n_rejected')} / "
+        f"discarded {summary.get('n_discarded')} / crashed {summary.get('n_crashed')})",
+        f"- stop_reason: {summary.get('stop_reason')}",
+        f"- budgets: `{json.dumps(summary.get('budgets'), ensure_ascii=False)}`",
+        f"- consumption: `{json.dumps(summary.get('budget_consumption'), ensure_ascii=False)}`",
+        f"- search_space size: {space_size(optimize_config.get('search_space', {}))} combos (same space, same budget for random/grid/stub contrast)",
+        "",
+        "## Reproducibility",
+        "",
+        f"- base_manifest: {optimize_config.get('base_manifest')} / k={k} / fusion={base_manifest.get('fusion')} / "
+        f"unjudged={base_manifest.get('unjudged_policy')} / metric_engine={json.dumps(summary.get('metric_engine', {}), ensure_ascii=False)}",
+        f"- split: dev only (sealed test is a separate command and was not executed here)",
+        f"- adapter: {base_manifest.get('adapter')}",
+        "- ordering note: observed order only; no internal-ranking claims.",
+        "",
+        "## Limitations",
+        "",
+        "- Fallback corpus is 56 docs / 12 topics (synthetic); Hit@100 saturates. "
+        "Robust replacement is a separate campaign.",
+        "- BM25/TF-IDF are external references (different information/index/compute); no parity assumption.",
+        "",
+    ]
+    _ = hashlib  # keep import used for future digest extensions
+    _ = evaluator_mod
+    return "\n".join(lines)

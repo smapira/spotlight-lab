@@ -1,0 +1,40 @@
+{
+  "strategy": {
+    "schema_version": 1,
+    "source": [
+      "filename"
+    ],
+    "extractor": "tokens",
+    "max_terms": 3,
+    "fields": [
+      "kMDItemFSName",
+      "kMDItemTextContent"
+    ],
+    "operator": "AND",
+    "max_queries": 1,
+    "match": "substring",
+    "modifiers": "cd"
+  },
+  "strategy_hash": "2c5a9f7b6b53f307",
+  "trial": 3,
+  "metrics": {
+    "aggregate": {
+      "Hit@1": 0.875,
+      "Hit@10": 1.0,
+      "Hit@100": 1.0,
+      "Recall@100": 1.0,
+      "MRR@100": 0.9,
+      "nDCG@100": 0.9381410611888925,
+      "Judged@100": 0.9285714285714286
+    },
+    "n_scored": 8,
+    "n_excluded_or_disqualified": 0,
+    "exclusions_by_reason": {},
+    "metric_engine": {
+      "engine": "ir_measures",
+      "version": "0.4.3"
+    }
+  },
+  "campaign": "optimize-fallback-2026-12-16",
+  "proposer": "grid"
+}

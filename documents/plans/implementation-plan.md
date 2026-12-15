@@ -257,6 +257,35 @@ T5 (Report・export・Kaseifu 受渡し)
 - 依存: T3-03。データ例: bounded 診断 (上位の成功・失敗 trial 各 k 件)。
 - ゲート G3 (判定: 人間 + review): stub/random/grid の loop が dev で完走し、best・ledger・report が再現すること。LLM 有効化は G3 後の opt-in。
 
+### T3 実施記録 (2026-12-16)
+
+> 受け入れ条件の定義は §6 の通り (変更なし)。本節は T3-01–T3-04 の実施結果の記録である。
+> G3 判定は人間レビュー待ち。sealed test は新たに実行していない (`results/benchmark-2026-12-16/sealed_runs.jsonl` は 1 のまま)。
+
+- 実機: macOS 26.4.1 (build 25E253) / arm64、interface は `mdfind -onlyin` CLI。reindex なし。probe corpus (`/Volumes/SpotlightLab/corpus`)・benchmark corpus (`/Volumes/SpotlightLab/benchmark`、56 文書・12 topics) に変更なし。snapshot `cf39e80d5a306fee` が manifest と一致、coverage 1.0 (3 campaign とも収束)。
+- 実装ファイル (core は標準ライブラリのみ、依存追加なし。`uv.lock` 不変):
+  - `src/spotlight_lab/compiler.py` (T3-01。schema v1 正式化: 必須 7 鍵 + 任意 `match`/`modifiers` 既定値、`_` 始まり無視・未知鍵拒否、予算超過の実行前拒否、旧版 v1 の migrate 再実行。T1 golden 出力は不変)
+  - `src/spotlight_lab/features.py` (T3-03。`source` × `extractor` の決定論写像。`filename`+`tokens` は benchmark と byte 一致。`bmcovNNN` 除外)
+  - `src/spotlight_lab/ledger.py` (T3-02。追記 JSONL・`already_tested` 重複抑止・crash/discard 記録・privacy 拒否。必須列あり)
+  - `src/spotlight_lab/proposer.py` (T3-04。`create_proposer(stub/random/grid/remote)`、stub 既定・無課金・決定論。bounded 診断各 k=2・2000 字。remote は opt-in なしで `remote-unavailable` 完走)
+  - `src/spotlight_lab/optimizer.py` (T3-03。提案→検証→実行→記録→採否→予算検査。dev 固定・freeze/best seal。採否は開発 Hit@100 改善 ∧ 制約 pass ∧ 未試行、tie は MRR@100→latency)
+  - `src/spotlight_lab/cli.py` (`optimize` 追加。`--trials` は縮小のみ可。`doctor`/`probe`/`benchmark` は不変)
+  - `configs/strategy-schema-v1.json` (schema 凍結の可読版)、`configs/optimize-fallback-dev-2026-12-16.json` (凍結 campaign config。max_trials 12 / wallclock 900s / cost 0、32 通り空間、seed 20261216)
+  - `strategies/optimize-fallback-dev-2026-12-16-{grid,random,stub}-best.json` (versioned best。baseline A は残す)
+- 結果ファイル: `results/optimize-2026-12-16-{grid,random,stub}/` (各 `ledger.jsonl` 13 行・`summary.json`・`report.md`・`best.json`・`manifest.json`・`coverage.json`)。ledger 39 行 (3×13) は全行必須列あり・privacy 検査通過 (相対 relpath のみ。manifest 内の `/Volumes/SpotlightLab/benchmark` は T2 manifest と同じ指定 research-volume 根であり private ではない)。
+- 検証結果:
+  - `uv run pytest` → core 126 passed + 3 skipped (T0/T1/T2 の 96 件を含む。新規 30 件: schema 7・ledger 4・proposer 7・optimizer 6・features 3・CLI 3)。`uv sync --extra eval --frozen` では 129 passed (委譲差分 3 件が実行)。`uv lock`/`uv sync --frozen` 整合あり (依存追加なし)
+  - 実 campaign (dev 8 topics、指標エンジン `ir_measures` 0.4.3。予算消化: trials 13/13・wallclock 4–7s/900s・cost 0/0。全て `max_trials 12 reached` で freeze):
+    - grid: 13 試行 (accepted 4 / rejected 9)。best trial 3 `2c5a9f7b6b53f307` (`filename/tokens/3/FSName+TextContent/AND`)、dev Hit@100 1.0 / MRR@100 0.9 (baseline 0.875/0.575 から改善)
+    - random: 13 試行 (accepted 4 / rejected 6 / discarded 3 `already_tested`)。best trial 4 `f4f82b8889769b75` (`filename/tokens/5/FSName+TextContent/AND`)、dev Hit@100 1.0 / MRR@100 0.9 (grid と同値。filename 語が 2 語のため max_terms 3/5 は同動作の等価例)
+    - stub: 13 試行 (accepted 3 / rejected 8 / discarded 2 `already_tested`)。t1 body 追加・t2 tfidf・t3 max_terms 5 はいずれも Hit 同値で棄却 (理由付き)、t4 TextContent 追加で Hit@100 1.0 に改善し採択、t11 (`filename+body/tfidf/5/FSName+TextContent/OR`) が MRR の tie-break (0.522→0.642) で再採択。best trial 11 `cb086d79d2867073`、dev Hit@100 1.0 / MRR@100 0.642
+  - 決定論の採否例 (stub ledger より): t4 は「開発 Hit@100 0.875→1.0 改善 ∧ 制約 pass ∧ 未試行」で `accepted` (失敗理由空)。t5 (`filename+body` + TextContent OR、Hit 1.0 / MRR 0.059) は Hit 同値・MRR 劣位で `rejected: no-improvement (Hit@100, tie MRR@100→latency)`。t10/t12 の再提案は実行せず `discarded: already_tested`。adapter 失敗時は `crashed` にして best を revert する (offline テストで確認。実機 39 試行中 crash 0)
+  - 同一空間・同一予算の対照 (RQ3 の種): grid/random (MRR 0.9、AND を探索) が stub (MRR 0.642、OR 経路に留まる) を上回った。stub の principled 順は operator を変えないため AND に届かず、fallback 采样でも予算内に AND+TextContent を引けなかった。正直な記録であり、stub の弱点 (operator 変異なし) が特定できた
+  - 再現性: grid/random/stub の best hash は再実行でも一致した (修正前後の 2 回実行で同一)。ただし観測順序の不安定あり: 同一クエリ (baseline OR) の dev MRR が benchmark 時 0.875 → optimize 時 0.575 に変動した (Hit@100 は 0.875 で安定)。T1 安定性 probe (連続 10 回・order_agreement 1.0) と矛盾せず、短時間の連続実行は安定だが時間を置くと順序が変わる。MRR tie-break は順序ノイズを含むため主根拠は Hit@100 とする
+  - 境界の動作確認: `--trials 99999` は拒否 (予算拡大不可)、test split の config は起動拒否 (`optimize-refused`)、sealed 新規実行なし、remote 無効環境でも完走 (`remote-unavailable` のテストあり)。API キー等のコミットなし
+- G3 判定用の材料: stub/random/grid の loop が dev で完走し、best・ledger・report が再現すること (上記の通り)。LLM 有効化は G3 後の opt-in とする (remote は placeholder のまま。実 provider 未接続)。
+- 残課題: G3 人間レビュー。MRR tie-break の順序ノイズに対する反復測定・分散記録の運用化 (現状は単回測定)。stub への operator 変異の追加可否 (T4 ではなく T3 の改善として要否を判断)。Robust 置換 campaign (別途) での再測定。sealed test は G3 後の最終評価コマンドで 1 回のみ (本記録では未実行)。
+
 ## 7. T4 — Phase 4: Optimization (条件付き拡張)
 
 ### T4-01 PRF-inspired 拡張と query2doc-inspired 拡張の対照実験

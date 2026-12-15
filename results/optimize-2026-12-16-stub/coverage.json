@@ -1,0 +1,346 @@
+{
+  "coverage": 1.0,
+  "found": 56,
+  "total": 56,
+  "converged": true,
+  "attempts": 1,
+  "elapsed_s": 2.84,
+  "per_file": [
+    {
+      "relpath": "bmk-en-01-harbor-invoice-src.txt",
+      "found": true,
+      "found_after_s": 0.05,
+      "exclusion_reason": null
+    },
+    {
+      "relpath": "bmk-en-01-harbor-invoice-rel-a.txt",
+      "found": true,
+      "found_after_s": 0.1,
+      "exclusion_reason": null
+    },
+    {
+      "relpath": "bmk-en-01-harbor-invoice-rel-b.txt",
+      "found": true,
+      "found_after_s": 0.15,
+      "exclusion_reason": null
+    },
+    {
+      "relpath": "bmk-en-01-harbor-invoice-rel-c.txt",
+      "found": true,
+      "found_after_s": 0.2,
+      "exclusion_reason": null
+    },
+    {
+      "relpath": "bmk-en-02-lighthouse-repair-src.txt",
+      "found": true,
+      "found_after_s": 0.26,
+      "exclusion_reason": null
+    },
+    {
+      "relpath": "bmk-en-02-lighthouse-repair-rel-a.txt",
+      "found": true,
+      "found_after_s": 0.31,
+      "exclusion_reason": null
+    },
+    {
+      "relpath": "bmk-en-02-lighthouse-repair-rel-b.txt",
+      "found": true,
+      "found_after_s": 0.36,
+      "exclusion_reason": null
+    },
+    {
+      "relpath": "bmk-en-02-lighthouse-repair-rel-c.txt",
+      "found": true,
+      "found_after_s": 0.41,
+      "exclusion_reason": null
+    },
+    {
+      "relpath": "bmk-en-03-orchard-ledger-src.txt",
+      "found": true,
+      "found_after_s": 0.46,
+      "exclusion_reason": null
+    },
+    {
+      "relpath": "bmk-en-03-orchard-ledger-rel-a.txt",
+      "found": true,
+      "found_after_s": 0.51,
+      "exclusion_reason": null
+    },
+    {
+      "relpath": "bmk-en-03-orchard-ledger-rel-b.txt",
+      "found": true,
+      "found_after_s": 0.56,
+      "exclusion_reason": null
+    },
+    {
+      "relpath": "bmk-en-03-orchard-ledger-rel-c.txt",
+      "found": true,
+      "found_after_s": 0.61,
+      "exclusion_reason": null
+    },
+    {
+      "relpath": "bmk-en-04-ferry-schedule-src.txt",
+      "found": true,
+      "found_after_s": 0.66,
+      "exclusion_reason": null
+    },
+    {
+      "relpath": "bmk-en-04-ferry-schedule-rel-a.txt",
+      "found": true,
+      "found_after_s": 0.72,
+      "exclusion_reason": null
+    },
+    {
+      "relpath": "bmk-en-04-ferry-schedule-rel-b.txt",
+      "found": true,
+      "found_after_s": 0.77,
+      "exclusion_reason": null
+    },
+    {
+      "relpath": "bmk-en-04-ferry-schedule-rel-c.txt",
+      "found": true,
+      "found_after_s": 0.82,
+      "exclusion_reason": null
+    },
+    {
+      "relpath": "bmk-en-05-glacier-survey-src.txt",
+      "found": true,
+      "found_after_s": 0.87,
+      "exclusion_reason": null
+    },
+    {
+      "relpath": "bmk-en-05-glacier-survey-rel-a.txt",
+      "found": true,
+      "found_after_s": 0.92,
+      "exclusion_reason": null
+    },
+    {
+      "relpath": "bmk-en-05-glacier-survey-rel-b.txt",
+      "found": true,
+      "found_after_s": 0.97,
+      "exclusion_reason": null
+    },
+    {
+      "relpath": "bmk-en-05-glacier-survey-rel-c.txt",
+      "found": true,
+      "found_after_s": 1.02,
+      "exclusion_reason": null
+    },
+    {
+      "relpath": "bmk-en-06-copper-archive-src.txt",
+      "found": true,
+      "found_after_s": 1.07,
+      "exclusion_reason": null
+    },
+    {
+      "relpath": "bmk-en-06-copper-archive-rel-a.txt",
+      "found": true,
+      "found_after_s": 1.12,
+      "exclusion_reason": null
+    },
+    {
+      "relpath": "bmk-en-06-copper-archive-rel-b.txt",
+      "found": true,
+      "found_after_s": 1.17,
+      "exclusion_reason": null
+    },
+    {
+      "relpath": "bmk-en-06-copper-archive-rel-c.txt",
+      "found": true,
+      "found_after_s": 1.22,
+      "exclusion_reason": null
+    },
+    {
+      "relpath": "bmk-en-07-willow-clinic-src.txt",
+      "found": true,
+      "found_after_s": 1.28,
+      "exclusion_reason": null
+    },
+    {
+      "relpath": "bmk-en-07-willow-clinic-rel-a.txt",
+      "found": true,
+      "found_after_s": 1.33,
+      "exclusion_reason": null
+    },
+    {
+      "relpath": "bmk-en-07-willow-clinic-rel-b.txt",
+      "found": true,
+      "found_after_s": 1.38,
+      "exclusion_reason": null
+    },
+    {
+      "relpath": "bmk-en-07-willow-clinic-rel-c.txt",
+      "found": true,
+      "found_after_s": 1.43,
+      "exclusion_reason": null
+    },
+    {
+      "relpath": "bmk-en-08-meadow-transit-src.txt",
+      "found": true,
+      "found_after_s": 1.48,
+      "exclusion_reason": null
+    },
+    {
+      "relpath": "bmk-en-08-meadow-transit-rel-a.txt",
+      "found": true,
+      "found_after_s": 1.53,
+      "exclusion_reason": null
+    },
+    {
+      "relpath": "bmk-en-08-meadow-transit-rel-b.txt",
+      "found": true,
+      "found_after_s": 1.58,
+      "exclusion_reason": null
+    },
+    {
+      "relpath": "bmk-en-08-meadow-transit-rel-c.txt",
+      "found": true,
+      "found_after_s": 1.63,
+      "exclusion_reason": null
+    },
+    {
+      "relpath": "bmk-en-09-quay-receipt-src.txt",
+      "found": true,
+      "found_after_s": 1.68,
+      "exclusion_reason": null
+    },
+    {
+      "relpath": "dockside-invoice-entry-a.txt",
+      "found": true,
+      "found_after_s": 1.73,
+      "exclusion_reason": null
+    },
+    {
+      "relpath": "dockside-invoice-entry-b.txt",
+      "found": true,
+      "found_after_s": 1.77,
+      "exclusion_reason": null
+    },
+    {
+      "relpath": "dockside-invoice-entry-c.txt",
+      "found": true,
+      "found_after_s": 1.83,
+      "exclusion_reason": null
+    },
+    {
+      "relpath": "bmk-en-10-beacon-toll-src.txt",
+      "found": true,
+      "found_after_s": 1.88,
+      "exclusion_reason": null
+    },
+    {
+      "relpath": "harbor-dues-record-a.txt",
+      "found": true,
+      "found_after_s": 1.93,
+      "exclusion_reason": null
+    },
+    {
+      "relpath": "harbor-dues-record-b.txt",
+      "found": true,
+      "found_after_s": 1.98,
+      "exclusion_reason": null
+    },
+    {
+      "relpath": "harbor-dues-record-c.txt",
+      "found": true,
+      "found_after_s": 2.03,
+      "exclusion_reason": null
+    },
+    {
+      "relpath": "bmk-ja-01-seikyu-請求書-src.txt",
+      "found": true,
+      "found_after_s": 2.08,
+      "exclusion_reason": null
+    },
+    {
+      "relpath": "bmk-ja-01-seikyu-請求書-rel-a.txt",
+      "found": true,
+      "found_after_s": 2.13,
+      "exclusion_reason": null
+    },
+    {
+      "relpath": "bmk-ja-01-seikyu-請求書-rel-b.txt",
+      "found": true,
+      "found_after_s": 2.18,
+      "exclusion_reason": null
+    },
+    {
+      "relpath": "bmk-ja-02-nouhin-納品-src.txt",
+      "found": true,
+      "found_after_s": 2.23,
+      "exclusion_reason": null
+    },
+    {
+      "relpath": "keihi-seisan-doc-a.txt",
+      "found": true,
+      "found_after_s": 2.29,
+      "exclusion_reason": null
+    },
+    {
+      "relpath": "keihi-seisan-doc-b.txt",
+      "found": true,
+      "found_after_s": 2.34,
+      "exclusion_reason": null
+    },
+    {
+      "relpath": "bmk-distractor-01-invoice-draft.txt",
+      "found": true,
+      "found_after_s": 2.39,
+      "exclusion_reason": null
+    },
+    {
+      "relpath": "bmk-distractor-02-report-summary.txt",
+      "found": true,
+      "found_after_s": 2.44,
+      "exclusion_reason": null
+    },
+    {
+      "relpath": "bmk-distractor-03-memo-office.txt",
+      "found": true,
+      "found_after_s": 2.49,
+      "exclusion_reason": null
+    },
+    {
+      "relpath": "bmk-distractor-04-schedule-note.txt",
+      "found": true,
+      "found_after_s": 2.54,
+      "exclusion_reason": null
+    },
+    {
+      "relpath": "bmk-distractor-05-ledger-copy.txt",
+      "found": true,
+      "found_after_s": 2.59,
+      "exclusion_reason": null
+    },
+    {
+      "relpath": "bmk-distractor-06-transit-slip.txt",
+      "found": true,
+      "found_after_s": 2.64,
+      "exclusion_reason": null
+    },
+    {
+      "relpath": "bmk-distractor-07-clinic-form.txt",
+      "found": true,
+      "found_after_s": 2.69,
+      "exclusion_reason": null
+    },
+    {
+      "relpath": "bmk-distractor-08-survey-sketch.txt",
+      "found": true,
+      "found_after_s": 2.74,
+      "exclusion_reason": null
+    },
+    {
+      "relpath": "bmk-distractor-09-invoice-duplicate.txt",
+      "found": true,
+      "found_after_s": 2.79,
+      "exclusion_reason": null
+    },
+    {
+      "relpath": "bmk-distractor-10-harbor-notice.txt",
+      "found": true,
+      "found_after_s": 2.84,
+      "exclusion_reason": null
+    }
+  ]
+}

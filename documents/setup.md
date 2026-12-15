@@ -159,3 +159,25 @@ uv run spotlight-lab benchmark report --in-dir results/benchmark-2026-12-16
 - 成果物: `datasets/benchmark_fallback_{members,qrels_dev,qrels_test}.json`、`experiments/benchmark-fallback-2026-12-16.json` (凍結 manifest)、`results/benchmark-2026-12-16/` (dev/test/coverage/meta/report/sealed_runs)。
 - 確定ポリシー (G2 レビューで凍結): 主指標 Hit@100・tie-break MRR@100→latency 低、K=100・rel=1・fusion `concat-dedup-first`・unjudged `report-only` (Judged@K を併記し、低い campaign の結論は割り引く)、予算 (max_queries 1 / timeout 30s / cost 0)、dev/test は topic 単位・事前凍結 (dev 8 / test 4)。
 - 注意: BM25/TF-IDF 参照系は Spotlight と情報・索引・計算が異なる外部参照であり、一致を前提にしない。README §1 の歴史値はベースラインに転用しない。
+
+## 8. optimize 実行手順 (T3)
+
+> 実績日: 2026-12-16。フォールバック benchmark の dev split のみを使う。sealed test は実行しない (別コマンド `benchmark run --split test` のみ。今回 T3 では新規実行なし)。
+
+```bash
+# 凍結 config の確認 (予算・split・search space。max_trials=12 / wallclock 900s / cost 0、dev 固定)
+cat configs/optimize-fallback-dev-2026-12-16.json
+
+# 3 方式を同一空間・同一予算で実行 (各 13 行 = baseline + 12 提案)
+uv run spotlight-lab optimize --proposer grid --out-dir results/optimize-2026-12-16-grid
+uv run spotlight-lab optimize --proposer random --out-dir results/optimize-2026-12-16-random
+uv run spotlight-lab optimize --proposer stub --out-dir results/optimize-2026-12-16-stub
+
+# 縮小実行の例 (--trials は縮小のみ可。拡大は拒否される)
+uv run spotlight-lab optimize --proposer grid --trials 4 --out-dir /tmp/opt-smoke
+```
+
+- 成果物 (各 out-dir): `ledger.jsonl` (13 行)・`summary.json`・`report.md`・`best.json`・`manifest.json`・`coverage.json`。best 戦略は `strategies/optimize-fallback-dev-2026-12-16-{grid,random,stub}-best.json` に versioned 保存する。
+- 実測 (2026-12-16、OS build 25E253、coverage 1.0、snapshot `cf39e80d5a306fee`、metric engine `ir_measures` 0.4.3): grid/random/stub いずれも dev Hit@100 0.875 → 1.0 に改善。best は grid trial 3 (`filename/tokens/3/FSName+TextContent/AND`、MRR 0.9)、random trial 4 (同形で max_terms 5、MRR 0.9)、stub trial 11 (`filename+body/tfidf/5/FSName+TextContent/OR`、MRR 0.642)。baseline A は残す。
+- 注意: 同一クエリでも観測順序が benchmark 時と変わることがある (例: baseline OR の dev MRR が benchmark 時 0.875 → optimize 時 0.575。Hit@100 は 0.875 で安定)。MRR の tie-break は順序ノイズを含むため、採否の主根拠は Hit@100 とする。詳細は implementation-plan の T3 記録を参照。
+- 禁止: optimizer 経路での sealed 実行 (config に test を渡すと起動拒否)、`mdutil -E` 等の reindex、volume 外への書込み・探索、probe/benchmark corpus の変更。

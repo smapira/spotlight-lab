@@ -1,0 +1,96 @@
+{
+  "schema_version": 1,
+  "supported_versions": [
+    1
+  ],
+  "required": {
+    "schema_version": {
+      "type": "int",
+      "allowed": [
+        1
+      ]
+    },
+    "source": {
+      "type": "list[str]",
+      "min_items": 1,
+      "allowed": [
+        "filename",
+        "body",
+        "metadata",
+        "dir"
+      ]
+    },
+    "extractor": {
+      "type": "str",
+      "allowed": [
+        "tokens",
+        "tfidf"
+      ]
+    },
+    "max_terms": {
+      "type": "int",
+      "minimum": 1,
+      "maximum": 32
+    },
+    "fields": {
+      "type": "list[str]",
+      "min_items": 1,
+      "allowed": [
+        "kMDItemFSName",
+        "kMDItemDisplayName",
+        "kMDItemTextContent",
+        "kMDItemTitle",
+        "kMDItemKeywords",
+        "kMDItemKind",
+        "kMDItemContentType",
+        "kMDItemContentTypeTree"
+      ]
+    },
+    "operator": {
+      "type": "str",
+      "allowed": [
+        "AND",
+        "OR"
+      ]
+    },
+    "max_queries": {
+      "type": "int",
+      "minimum": 1,
+      "maximum": 8
+    }
+  },
+  "optional": {
+    "match": {
+      "type": "str",
+      "allowed": [
+        "exact",
+        "substring",
+        "prefix",
+        "suffix",
+        "raw"
+      ],
+      "default": "substring"
+    },
+    "modifiers": {
+      "type": "str",
+      "allowed": [
+        "",
+        "c",
+        "d",
+        "cd"
+      ],
+      "default": "cd"
+    }
+  },
+  "ignored": {
+    "pattern": "^_.*",
+    "note": "underscore-prefixed keys (e.g. _note) are comments"
+  },
+  "budgets": {
+    "note": "campaign budgets (max_queries_per_topic etc.) are enforced via validate_strategy(..., budgets=...); strategy values above them are rejected as budget-exceeded before execution"
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema (descriptive; enforcement is compiler.validate_strategy)",
+  "title": "spotlight-lab strategy v1",
+  "frozen": "2026-12-16",
+  "note": "Frozen strategy schema v1 for T3. Required/optional fields, types, ranges. Enforcement lives in src/spotlight_lab/compiler.py (validate_strategy); this file is the human-readable freeze. Unknown non-underscore keys rejected; _-prefixed keys are comments."
+}
