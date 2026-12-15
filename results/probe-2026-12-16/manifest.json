@@ -1,0 +1,13 @@
+{
+  "spotlight_lab_version": "0.1.0",
+  "os_build": "25E253",
+  "mac_version": "26.4.1",
+  "python": "3.12.13",
+  "interface": "mdfind -onlyin CLI",
+  "seed": 20261216,
+  "spec_digest": "ab9ac86abd11fb35",
+  "probe": "all",
+  "repeats": 10,
+  "coverage": 1.0,
+  "coverage_converged": true
+}

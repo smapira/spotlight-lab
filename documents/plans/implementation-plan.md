@@ -127,6 +127,33 @@ T5 (Report・export・Kaseifu 受渡し)
 - 依存: T1-01。
 - ゲート G1 (判定: 人間レビュー): T1-01–T1-06 の表が `results/` に揃い、scored 実験の前提 (coverage 手順・timeout・allow-list 属性) が凍結できること。
 
+### T1 実施記録 (2026-12-16)
+
+> 受け入れ条件の定義は §4 の通り (変更なし)。本節は T1-01–T1-06 の実施結果の記録である。
+> G1 判定は人間レビュー待ち。順序は観測順序であり、内部実装の断定文は含めない。
+
+- 実機: macOS 26.4.1 (build 25E253) / arm64、interface は `mdfind -onlyin` CLI。reindex なし。
+- 実装ファイル (core は標準ライブラリのみ、依存追加なし):
+  - `src/spotlight_lab/spotlight.py` (read-only adapter。root 外拒否・`-onlyin` 固定)
+  - `src/spotlight_lab/compiler.py` (strategy JSON → Spotlight 式。allow-list・escaping・括弧/空節拒否。schema_version 1)
+  - `src/spotlight_lab/fixtures.py` (seed 固定 fixture 生成。`api` 追加ではなく probe 支援。architecture §2 の 7 モジュールに付随)
+  - `src/spotlight_lab/probe.py` (coverage poll・各 probe 定義・安定性統計・ledger・表現規約 lint)
+  - `src/spotlight_lab/cli.py` (`probe make-fixtures/coverage/run/list` を追加。doctor は不変)
+  - `datasets/make_probe_corpus.py` (生成スクリプト)、`datasets/probe_corpus_members.json` (独立メンバー表。35 件)
+  - `experiments/probe-phase1a.json` (campaign manifest)
+- 結果ファイル: `results/probe-2026-12-16/` (`SUMMARY.md`、`results.md`、`coverage.json`、`attrs/match/boolean/text.json`、`stability.json`、`manifest.json`、`ledger.jsonl`)
+- 検証結果:
+  - `uv run pytest` → 48 passed (T0 の 13 件を含む。全件 offline)
+  - coverage 35/35 (100.0%)、初回 poll で収束。除外 0 件
+  - 属性: FSName / DisplayName / TextContent / ContentType / Kind が取得可、Title / Keywords は .txt で 0 件 (`mdls` の欠落と一致)
+  - 一致意味: 完全/前方/後方/部分の差分表を記録。`?` は 0 件 (`c*t` は 3 件の陽性対照あり)。`[d]` の差分あり (café)。引用符は escaping 通過・実行可 (0 件)
+  - boolean: AND/OR/grouped が直交設計と一致。空結果は `empty-result`、filler OR の 10 件は `over-broad` として ledger に記録。括弧不整合・空節・未知属性・root 外パスは実行前に拒否 (単体テスト)
+  - テキスト/文脈: 頻度・長さ・希少語・配置・timestamp・形式の各対照は両文書とも取得 (集合差なし)。日本語は filename `請求書`・本文 `費用` が取得可の一方、`請求書番号` 等の本文語は 0 件 (同一文書の ASCII 語は取得可)。tokenizer 内部の断定はしない
+  - 安定性: 同一クエリ 10 回で集合一致率 1.0・順序一致率 1.0。p50 約 0.046s、p95 約 0.048–0.049s。新規ファイルの ingestion は別途試験で約 2–3s (事前確認 12–15s)。既定 timeout (coverage 180s / query 30s) は保守的なまま据え置く
+  - 表現規約 lint (`lint_observation_text`) で `results.md`・`SUMMARY.md` に断定文なしを確認。ledger・results にフルパス漏洩なしを確認
+- G1 判定用の凍結案: coverage 手順 (interval 5s / timeout 180s)、query timeout 30s、repeats 10、allow-list (FSName/DisplayName/TextContent/ContentType/Kind を有効、Title/Keywords を .txt では無効)。凍結は G1 レビューで行う
+- 残課題: G1 人間レビュー。volume が未 mount の場合は `hdiutil attach ~/.local/share/spotlight-lab/SpotlightLab.sparseimage` で再 mount する (手順は `documents/setup.md` §6)。
+
 ## 5. T2 — Phase 2: Benchmark (再現可能な評価基盤)
 
 ### T2-01 Robust 由来の導出・manifest・dev/test 分割を凍結する

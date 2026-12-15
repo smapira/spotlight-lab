@@ -1,0 +1,220 @@
+{
+  "coverage": 1.0,
+  "found": 35,
+  "total": 35,
+  "converged": true,
+  "attempts": 1,
+  "elapsed_s": 1.69,
+  "per_file": [
+    {
+      "relpath": "attrfn-labinvoice-042.txt",
+      "found": true,
+      "found_after_s": 0.05,
+      "exclusion_reason": null
+    },
+    {
+      "relpath": "generic-body-01.txt",
+      "found": true,
+      "found_after_s": 0.1,
+      "exclusion_reason": null
+    },
+    {
+      "relpath": "generic-body-02.txt",
+      "found": true,
+      "found_after_s": 0.15,
+      "exclusion_reason": null
+    },
+    {
+      "relpath": "kind-check.txt",
+      "found": true,
+      "found_after_s": 0.19,
+      "exclusion_reason": null
+    },
+    {
+      "relpath": "paris.txt",
+      "found": true,
+      "found_after_s": 0.24,
+      "exclusion_reason": null
+    },
+    {
+      "relpath": "Paris-guide.txt",
+      "found": true,
+      "found_after_s": 0.28,
+      "exclusion_reason": null
+    },
+    {
+      "relpath": "paris-france.txt",
+      "found": true,
+      "found_after_s": 0.33,
+      "exclusion_reason": null
+    },
+    {
+      "relpath": "comparison.txt",
+      "found": true,
+      "found_after_s": 0.38,
+      "exclusion_reason": null
+    },
+    {
+      "relpath": "cat.txt",
+      "found": true,
+      "found_after_s": 0.42,
+      "exclusion_reason": null
+    },
+    {
+      "relpath": "cut.txt",
+      "found": true,
+      "found_after_s": 0.48,
+      "exclusion_reason": null
+    },
+    {
+      "relpath": "cart.txt",
+      "found": true,
+      "found_after_s": 0.52,
+      "exclusion_reason": null
+    },
+    {
+      "relpath": "cafe.txt",
+      "found": true,
+      "found_after_s": 0.58,
+      "exclusion_reason": null
+    },
+    {
+      "relpath": "quotetest.txt",
+      "found": true,
+      "found_after_s": 0.62,
+      "exclusion_reason": null
+    },
+    {
+      "relpath": "bool-01.txt",
+      "found": true,
+      "found_after_s": 0.67,
+      "exclusion_reason": null
+    },
+    {
+      "relpath": "bool-02.txt",
+      "found": true,
+      "found_after_s": 0.72,
+      "exclusion_reason": null
+    },
+    {
+      "relpath": "bool-03.txt",
+      "found": true,
+      "found_after_s": 0.76,
+      "exclusion_reason": null
+    },
+    {
+      "relpath": "bool-04.txt",
+      "found": true,
+      "found_after_s": 0.81,
+      "exclusion_reason": null
+    },
+    {
+      "relpath": "bool-05.txt",
+      "found": true,
+      "found_after_s": 0.86,
+      "exclusion_reason": null
+    },
+    {
+      "relpath": "bool-06.txt",
+      "found": true,
+      "found_after_s": 0.91,
+      "exclusion_reason": null
+    },
+    {
+      "relpath": "bool-07.txt",
+      "found": true,
+      "found_after_s": 0.96,
+      "exclusion_reason": null
+    },
+    {
+      "relpath": "freq-once.txt",
+      "found": true,
+      "found_after_s": 1.01,
+      "exclusion_reason": null
+    },
+    {
+      "relpath": "freq-dense.txt",
+      "found": true,
+      "found_after_s": 1.06,
+      "exclusion_reason": null
+    },
+    {
+      "relpath": "short-doc.txt",
+      "found": true,
+      "found_after_s": 1.1,
+      "exclusion_reason": null
+    },
+    {
+      "relpath": "long-doc.txt",
+      "found": true,
+      "found_after_s": 1.15,
+      "exclusion_reason": null
+    },
+    {
+      "relpath": "rare-word.txt",
+      "found": true,
+      "found_after_s": 1.2,
+      "exclusion_reason": null
+    },
+    {
+      "relpath": "place-start.txt",
+      "found": true,
+      "found_after_s": 1.25,
+      "exclusion_reason": null
+    },
+    {
+      "relpath": "place-end.txt",
+      "found": true,
+      "found_after_s": 1.3,
+      "exclusion_reason": null
+    },
+    {
+      "relpath": "old-doc.txt",
+      "found": true,
+      "found_after_s": 1.35,
+      "exclusion_reason": null
+    },
+    {
+      "relpath": "new-doc.txt",
+      "found": true,
+      "found_after_s": 1.4,
+      "exclusion_reason": null
+    },
+    {
+      "relpath": "format-note.md",
+      "found": true,
+      "found_after_s": 1.45,
+      "exclusion_reason": null
+    },
+    {
+      "relpath": "format-note.txt",
+      "found": true,
+      "found_after_s": 1.49,
+      "exclusion_reason": null
+    },
+    {
+      "relpath": "english-invoice.txt",
+      "found": true,
+      "found_after_s": 1.54,
+      "exclusion_reason": null
+    },
+    {
+      "relpath": "japanese-seikyu.txt",
+      "found": true,
+      "found_after_s": 1.59,
+      "exclusion_reason": null
+    },
+    {
+      "relpath": "seikyu-lab-請求書-07.txt",
+      "found": true,
+      "found_after_s": 1.64,
+      "exclusion_reason": null
+    },
+    {
+      "relpath": "english-lab-invoice-07.txt",
+      "found": true,
+      "found_after_s": 1.69,
+      "exclusion_reason": null
+    }
+  ]
+}

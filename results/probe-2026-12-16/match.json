@@ -1,0 +1,244 @@
+[
+  {
+    "id": "match-01",
+    "group": "match",
+    "description": "完全一致 paris",
+    "query": "kMDItemTextContent == \"paris\"cd",
+    "returned": [
+      "paris.txt",
+      "Paris-guide.txt"
+    ],
+    "expected": [],
+    "expect_kind": "record",
+    "verdict": "recorded",
+    "latency_s": 0.046462457976303995,
+    "extra": {}
+  },
+  {
+    "id": "match-02",
+    "group": "match",
+    "description": "部分一致 *paris* (既定)",
+    "query": "kMDItemTextContent == \"*paris*\"cd",
+    "returned": [
+      "paris.txt",
+      "Paris-guide.txt",
+      "paris-france.txt",
+      "comparison.txt"
+    ],
+    "expected": [],
+    "expect_kind": "record",
+    "verdict": "recorded",
+    "latency_s": 0.0489229999948293,
+    "extra": {}
+  },
+  {
+    "id": "match-03",
+    "group": "match",
+    "description": "前方一致 paris*",
+    "query": "kMDItemTextContent == \"paris*\"cd",
+    "returned": [
+      "paris.txt",
+      "Paris-guide.txt",
+      "paris-france.txt"
+    ],
+    "expected": [],
+    "expect_kind": "record",
+    "verdict": "recorded",
+    "latency_s": 0.04593204194679856,
+    "extra": {}
+  },
+  {
+    "id": "match-04",
+    "group": "match",
+    "description": "後方一致 *paris",
+    "query": "kMDItemTextContent == \"*paris\"cd",
+    "returned": [
+      "paris.txt",
+      "Paris-guide.txt"
+    ],
+    "expected": [],
+    "expect_kind": "record",
+    "verdict": "recorded",
+    "latency_s": 0.04530045809224248,
+    "extra": {}
+  },
+  {
+    "id": "match-05",
+    "group": "match",
+    "description": "大文字 Paris (修飾子 cd)",
+    "query": "kMDItemTextContent == \"*Paris*\"cd",
+    "returned": [
+      "paris.txt",
+      "Paris-guide.txt",
+      "paris-france.txt",
+      "comparison.txt"
+    ],
+    "expected": [],
+    "expect_kind": "record",
+    "verdict": "recorded",
+    "latency_s": 0.046821541036479175,
+    "extra": {}
+  },
+  {
+    "id": "match-06",
+    "group": "match",
+    "description": "小文字 paris (修飾子 cd)",
+    "query": "kMDItemTextContent == \"*paris*\"cd",
+    "returned": [
+      "paris.txt",
+      "Paris-guide.txt",
+      "paris-france.txt",
+      "comparison.txt"
+    ],
+    "expected": [],
+    "expect_kind": "record",
+    "verdict": "recorded",
+    "latency_s": 0.04756433400325477,
+    "extra": {}
+  },
+  {
+    "id": "match-07",
+    "group": "match",
+    "description": "修飾子なし paris (既定観測)",
+    "query": "kMDItemTextContent == \"*paris*\"",
+    "returned": [
+      "paris.txt",
+      "paris-france.txt",
+      "comparison.txt"
+    ],
+    "expected": [],
+    "expect_kind": "record",
+    "verdict": "recorded",
+    "latency_s": 0.046368459006771445,
+    "extra": {}
+  },
+  {
+    "id": "match-08",
+    "group": "match",
+    "description": "単一文字 wildcard c?t (raw)",
+    "query": "kMDItemTextContent == \"c?t\"cd",
+    "returned": [],
+    "expected": [],
+    "expect_kind": "record",
+    "verdict": "recorded",
+    "latency_s": 0.04655112500768155,
+    "extra": {}
+  },
+  {
+    "id": "match-09",
+    "group": "match",
+    "description": "diacritic: cafe (修飾子 cd)",
+    "query": "kMDItemTextContent == \"*cafe*\"cd",
+    "returned": [
+      "cafe.txt"
+    ],
+    "expected": [],
+    "expect_kind": "record",
+    "verdict": "recorded",
+    "latency_s": 0.046796750044450164,
+    "extra": {}
+  },
+  {
+    "id": "match-10",
+    "group": "match",
+    "description": "diacritic: café (修飾子 cd)",
+    "query": "kMDItemTextContent == \"*café*\"cd",
+    "returned": [
+      "cafe.txt"
+    ],
+    "expected": [],
+    "expect_kind": "record",
+    "verdict": "recorded",
+    "latency_s": 0.04689395905006677,
+    "extra": {}
+  },
+  {
+    "id": "match-11",
+    "group": "match",
+    "description": "diacritic: cafe (修飾子なし)",
+    "query": "kMDItemTextContent == \"*cafe*\"",
+    "returned": [],
+    "expected": [],
+    "expect_kind": "record",
+    "verdict": "recorded",
+    "latency_s": 0.04838812490925193,
+    "extra": {}
+  },
+  {
+    "id": "match-12",
+    "group": "match",
+    "description": "引用符を含む語 (compiler escaping)",
+    "query": "kMDItemTextContent == \"*said \\\"hello\\\"*\"cd",
+    "returned": [],
+    "expected": [],
+    "expect_kind": "record",
+    "verdict": "recorded",
+    "latency_s": 0.046142500010319054,
+    "extra": {}
+  },
+  {
+    "id": "match-13",
+    "group": "match",
+    "description": "filename 側の部分一致 paris*",
+    "query": "kMDItemFSName == \"*paris*\"cd",
+    "returned": [
+      "paris.txt",
+      "Paris-guide.txt",
+      "paris-france.txt",
+      "comparison.txt"
+    ],
+    "expected": [],
+    "expect_kind": "record",
+    "verdict": "recorded",
+    "latency_s": 0.04733762494288385,
+    "extra": {}
+  },
+  {
+    "id": "match-14",
+    "group": "match",
+    "description": "star のみ対照 c*t (同語幹の陽性対照)",
+    "query": "kMDItemTextContent == \"c*t\"cd",
+    "returned": [
+      "cat.txt",
+      "cut.txt",
+      "cart.txt"
+    ],
+    "expected": [
+      "cat.txt",
+      "cut.txt",
+      "cart.txt"
+    ],
+    "expect_kind": "superset",
+    "verdict": "as-expected",
+    "latency_s": 0.048614333965815604,
+    "extra": {}
+  },
+  {
+    "id": "match-15",
+    "group": "match",
+    "description": "filename 側の ? (ca?.txt)",
+    "query": "kMDItemFSName == \"ca?.txt\"cd",
+    "returned": [],
+    "expected": [],
+    "expect_kind": "record",
+    "verdict": "recorded",
+    "latency_s": 0.046602875110693276,
+    "extra": {}
+  },
+  {
+    "id": "match-16",
+    "group": "match",
+    "description": "引用符の陽性対照 AND(said, hello)",
+    "query": "(kMDItemTextContent == \"*said*\"cd && kMDItemTextContent == \"*hello*\"cd)",
+    "returned": [
+      "quotetest.txt"
+    ],
+    "expected": [
+      "quotetest.txt"
+    ],
+    "expect_kind": "superset",
+    "verdict": "as-expected",
+    "latency_s": 0.04789583303499967,
+    "extra": {}
+  }
+]

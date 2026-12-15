@@ -205,3 +205,32 @@ def test_pyterrier_check_never_fails():
     check = check_pyterrier()
     assert check.ok is True  # optional path: never fails doctor
     assert check.detail["status"] in ("available", "unavailable")
+
+
+# --- probe CLI (offline: list + make-fixtures into tmp) ---
+
+def test_probe_list(darwin, capsys):
+    code = cli.run(["probe", "list", "--probe", "boolean"])
+    assert code == 0
+    out = capsys.readouterr().out
+    assert "bool-03" in out
+
+
+def test_probe_make_fixtures_offline(tmp_path, capsys):
+    root = tmp_path / "corpus"
+    members = tmp_path / "members.json"
+    code = cli.run(["probe", "make-fixtures", "--root", str(root),
+                    "--members", str(members)])
+    assert code == 0
+    out = capsys.readouterr().out
+    assert "file_count" in out
+    assert root.is_dir()
+    assert members.is_file()
+
+
+def test_probe_help(capsys):
+    with pytest.raises(SystemExit) as exc:
+        cli.run(["probe", "--help"])
+    assert exc.value.code == 0
+    out = capsys.readouterr().out
+    assert "make-fixtures" in out and "coverage" in out and "run" in out

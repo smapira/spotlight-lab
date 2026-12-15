@@ -1,0 +1,477 @@
+{
+  "seed": 20261216,
+  "spec_digest": "ab9ac86abd11fb35",
+  "file_count": 35,
+  "files": [
+    {
+      "relpath": "attrfn-labinvoice-042.txt",
+      "group": "attr",
+      "purpose": "filename 既知語 labinvoice-042。本文には含めない (filename 分離)",
+      "filename_tokens": [
+        "labinvoice-042"
+      ],
+      "body_tokens": [
+        "slcov001"
+      ],
+      "coverage_token": "slcov001",
+      "sha256": "650e610ff1ec5c46faa79e6ca98313ba1b4e7f8650abf747d5b07ff859ab97c7",
+      "bytes": 256
+    },
+    {
+      "relpath": "generic-body-01.txt",
+      "group": "attr",
+      "purpose": "本文既知語 SpotlightLabProbe / quixotic-bridge-13 (text 分離)",
+      "filename_tokens": [],
+      "body_tokens": [
+        "SpotlightLabProbe",
+        "quixotic-bridge-13",
+        "slcov002"
+      ],
+      "coverage_token": "slcov002",
+      "sha256": "003649ba660c0a7851387db327d0e88a5e55fb1ed731a9abd86e80d284f69142",
+      "bytes": 195
+    },
+    {
+      "relpath": "generic-body-02.txt",
+      "group": "attr",
+      "purpose": "title/keywords 負例対照 (素通し・否定観測用)",
+      "filename_tokens": [],
+      "body_tokens": [
+        "slcov003"
+      ],
+      "coverage_token": "slcov003",
+      "sha256": "1b618c1585a68965add45b57cdc031d48278e424062441c192242a080dda4b40",
+      "bytes": 241
+    },
+    {
+      "relpath": "kind-check.txt",
+      "group": "attr",
+      "purpose": "kMDItemKind 観測用",
+      "filename_tokens": [],
+      "body_tokens": [
+        "slcov004"
+      ],
+      "coverage_token": "slcov004",
+      "sha256": "ec8f7e6fe753b13e4b8b585eb129b0242a4ed74fd3f0d1cb01424870103955f7",
+      "bytes": 198
+    },
+    {
+      "relpath": "paris.txt",
+      "group": "match",
+      "purpose": "完全一致・部分一致の基準 (小文字 paris)",
+      "filename_tokens": [],
+      "body_tokens": [
+        "paris",
+        "slcov005"
+      ],
+      "coverage_token": "slcov005",
+      "sha256": "47064f51b066b0548c46ced2af88e02bfa551b0c3bef6d6dfa9366131d260927",
+      "bytes": 131
+    },
+    {
+      "relpath": "Paris-guide.txt",
+      "group": "match",
+      "purpose": "大文字 Paris (修飾子 [c] 対照)",
+      "filename_tokens": [
+        "Paris-guide"
+      ],
+      "body_tokens": [
+        "Paris",
+        "slcov006"
+      ],
+      "coverage_token": "slcov006",
+      "sha256": "567a7bbeffa5ce7a3276cb08789b31aec4cf0f59eaaa3a51eb4d6d1112e67261",
+      "bytes": 127
+    },
+    {
+      "relpath": "paris-france.txt",
+      "group": "match",
+      "purpose": "複合語 paris-france (境界観測)",
+      "filename_tokens": [
+        "paris-france"
+      ],
+      "body_tokens": [
+        "paris-france",
+        "slcov007"
+      ],
+      "coverage_token": "slcov007",
+      "sha256": "807706cc152eb7a6dad376d9e9bdea7e445e52720086747aabbd9e45c99557d1",
+      "bytes": 141
+    },
+    {
+      "relpath": "comparison.txt",
+      "group": "match",
+      "purpose": "comparison (内部に paris を含む語)",
+      "filename_tokens": [],
+      "body_tokens": [
+        "comparison",
+        "slcov008"
+      ],
+      "coverage_token": "slcov008",
+      "sha256": "acf62db65122659fe473afa58856f213e22b370aa855c98e0cb9ed1b8b250648",
+      "bytes": 121
+    },
+    {
+      "relpath": "cat.txt",
+      "group": "match",
+      "purpose": "単一文字 wildcard 対照 c?t (cat)",
+      "filename_tokens": [],
+      "body_tokens": [
+        "cat",
+        "slcov009"
+      ],
+      "coverage_token": "slcov009",
+      "sha256": "bdb1353b3eee932844c42236f1f021f67250b6178e954eb5bb1077956392d538",
+      "bytes": 145
+    },
+    {
+      "relpath": "cut.txt",
+      "group": "match",
+      "purpose": "単一文字 wildcard 対照 c?t (cut)",
+      "filename_tokens": [],
+      "body_tokens": [
+        "cut",
+        "slcov010"
+      ],
+      "coverage_token": "slcov010",
+      "sha256": "cb94c081efbb04b66144243056e8cfa0cb7e7e8858a66a7f6cd6853d3a892c41",
+      "bytes": 105
+    },
+    {
+      "relpath": "cart.txt",
+      "group": "match",
+      "purpose": "単一文字 wildcard 対照 c?t (cart, 否定例)",
+      "filename_tokens": [],
+      "body_tokens": [
+        "cart",
+        "slcov011"
+      ],
+      "coverage_token": "slcov011",
+      "sha256": "0ca27325ce075377c5354bcc7a012d23e5691c46367434e5eacfe4eef79fac0f",
+      "bytes": 126
+    },
+    {
+      "relpath": "cafe.txt",
+      "group": "match",
+      "purpose": "diacritic 対照 (café / 修飾子 [d])",
+      "filename_tokens": [],
+      "body_tokens": [
+        "café",
+        "slcov012"
+      ],
+      "coverage_token": "slcov012",
+      "sha256": "306a469ce5f319dee4e17f09fdd70fd23c0423354c17063b0dc775266b494347",
+      "bytes": 141
+    },
+    {
+      "relpath": "quotetest.txt",
+      "group": "match",
+      "purpose": "特殊文字 escaping 対照 (引用符)",
+      "filename_tokens": [],
+      "body_tokens": [
+        "said \"hello\"",
+        "slcov013"
+      ],
+      "coverage_token": "slcov013",
+      "sha256": "d3d5ef94c19145583c0160c4e98ce06b34d8f2b994049fbdb2c02353dbd6d2db",
+      "bytes": 152
+    },
+    {
+      "relpath": "bool-01.txt",
+      "group": "bool",
+      "purpose": "author-aoi × kind-alpha",
+      "filename_tokens": [],
+      "body_tokens": [
+        "author-aoi",
+        "kind-alpha",
+        "slcov014"
+      ],
+      "coverage_token": "slcov014",
+      "sha256": "4ac52f57a59bbb2d2e5a2e6cf2d3cff931ca40fd7b48ce32f117ca68ebb1ddb3",
+      "bytes": 161
+    },
+    {
+      "relpath": "bool-02.txt",
+      "group": "bool",
+      "purpose": "author-aoi × kind-beta",
+      "filename_tokens": [],
+      "body_tokens": [
+        "author-aoi",
+        "kind-beta",
+        "slcov015"
+      ],
+      "coverage_token": "slcov015",
+      "sha256": "1f22051e395b5349a7c4ff850a917124fa3dd803056aa23ab9d785c8da9dc1aa",
+      "bytes": 140
+    },
+    {
+      "relpath": "bool-03.txt",
+      "group": "bool",
+      "purpose": "author-ren × kind-alpha",
+      "filename_tokens": [],
+      "body_tokens": [
+        "author-ren",
+        "kind-alpha",
+        "slcov016"
+      ],
+      "coverage_token": "slcov016",
+      "sha256": "76a8eb061e7b732c81397488f76eb3ce43ea7a9155262fcd83ee67ed240a9a76",
+      "bytes": 153
+    },
+    {
+      "relpath": "bool-04.txt",
+      "group": "bool",
+      "purpose": "author-ren × kind-beta",
+      "filename_tokens": [],
+      "body_tokens": [
+        "author-ren",
+        "kind-beta",
+        "slcov017"
+      ],
+      "coverage_token": "slcov017",
+      "sha256": "0d1288d8ca9d438665ea45f49cca64e40df565087d33db21cb3c19141c00faa1",
+      "bytes": 122
+    },
+    {
+      "relpath": "bool-05.txt",
+      "group": "bool",
+      "purpose": "author のみ (AND 絞り込み対照)",
+      "filename_tokens": [],
+      "body_tokens": [
+        "author-aoi",
+        "slcov018"
+      ],
+      "coverage_token": "slcov018",
+      "sha256": "ce05469b4bb9684b3ce7bbd8fa7b7164b1359b37975260955d897128c79aeba2",
+      "bytes": 202
+    },
+    {
+      "relpath": "bool-06.txt",
+      "group": "bool",
+      "purpose": "kind のみ (AND 絞り込み対照)",
+      "filename_tokens": [],
+      "body_tokens": [
+        "kind-alpha",
+        "slcov019"
+      ],
+      "coverage_token": "slcov019",
+      "sha256": "ae94eb3a19c4080dfe9f1fb38a184be28985633a1d9c005429c685f6ec733d6e",
+      "bytes": 215
+    },
+    {
+      "relpath": "bool-07.txt",
+      "group": "bool",
+      "purpose": "どちらも含まない (AND 空結果対照)",
+      "filename_tokens": [],
+      "body_tokens": [
+        "slcov020"
+      ],
+      "coverage_token": "slcov020",
+      "sha256": "dfeed5842c82611389fe0972594b6cf5c9ab1c8df5952956988d08d3b16e7b5c",
+      "bytes": 253
+    },
+    {
+      "relpath": "freq-once.txt",
+      "group": "text",
+      "purpose": "語頻度 1 回 (freqtoken-dense-21)",
+      "filename_tokens": [],
+      "body_tokens": [
+        "freqtoken-dense-21",
+        "slcov021"
+      ],
+      "coverage_token": "slcov021",
+      "sha256": "62d132ba15203bad20bf141f931588cadf74188994cf17c1dd9e31fd44f93ea6",
+      "bytes": 199
+    },
+    {
+      "relpath": "freq-dense.txt",
+      "group": "text",
+      "purpose": "語頻度 20 回 (freqtoken-dense-21)",
+      "filename_tokens": [],
+      "body_tokens": [
+        "freqtoken-dense-21",
+        "slcov022"
+      ],
+      "coverage_token": "slcov022",
+      "sha256": "14907f021be983142ed2a3df3e792b669d9cad5073e2ec11f4a11c8bd5378f9f",
+      "bytes": 521
+    },
+    {
+      "relpath": "short-doc.txt",
+      "group": "text",
+      "purpose": "短文書 (lentoken-shared-33)",
+      "filename_tokens": [],
+      "body_tokens": [
+        "lentoken-shared-33",
+        "slcov023"
+      ],
+      "coverage_token": "slcov023",
+      "sha256": "7ea86259f836738f1809c3f80ef6d2b34ac23fb14a4fe7721d9a64aabcdd1056",
+      "bytes": 35
+    },
+    {
+      "relpath": "long-doc.txt",
+      "group": "text",
+      "purpose": "長文書 (lentoken-shared-33 を 1 回)",
+      "filename_tokens": [],
+      "body_tokens": [
+        "lentoken-shared-33",
+        "slcov024"
+      ],
+      "coverage_token": "slcov024",
+      "sha256": "e93f5b09d4575bc1307bc48dd7a8cb3e1d13a4a140ef5db1dca6cf456b675516",
+      "bytes": 8281
+    },
+    {
+      "relpath": "rare-word.txt",
+      "group": "text",
+      "purpose": "希少語 (hapax-rareword-55, 全 corpus で 1 回)",
+      "filename_tokens": [],
+      "body_tokens": [
+        "hapax-rareword-55",
+        "slcov025"
+      ],
+      "coverage_token": "slcov025",
+      "sha256": "e152a60a15656c4e39658b44492625542127bb2da2f00fac95b311792f1c0342",
+      "bytes": 192
+    },
+    {
+      "relpath": "place-start.txt",
+      "group": "text",
+      "purpose": "配置: 文頭 (edgetoken-place-77)",
+      "filename_tokens": [],
+      "body_tokens": [
+        "edgetoken-place-77",
+        "slcov026"
+      ],
+      "coverage_token": "slcov026",
+      "sha256": "ff39e523d56001588f6871589c079b285a7e9b6fee7703368ab8b63433a307ff",
+      "bytes": 253
+    },
+    {
+      "relpath": "place-end.txt",
+      "group": "text",
+      "purpose": "配置: 文末 (edgetoken-place-77)",
+      "filename_tokens": [],
+      "body_tokens": [
+        "edgetoken-place-77",
+        "slcov027"
+      ],
+      "coverage_token": "slcov027",
+      "sha256": "ecacf0d2a86f2d263f45d004c2ad2d2bec932906fedc7f41f4a560b4a9f37eab",
+      "bytes": 266
+    },
+    {
+      "relpath": "old-doc.txt",
+      "group": "text",
+      "purpose": "timestamp: 旧 (2020-01-01)",
+      "filename_tokens": [],
+      "body_tokens": [
+        "timetoken-stamp-88",
+        "slcov028"
+      ],
+      "coverage_token": "slcov028",
+      "sha256": "76a83aa0590902affdb78ebd41aeebf145d4bba617578360e8f83dd04de3bd46",
+      "bytes": 195
+    },
+    {
+      "relpath": "new-doc.txt",
+      "group": "text",
+      "purpose": "timestamp: 新 (既定 mtime)",
+      "filename_tokens": [],
+      "body_tokens": [
+        "timetoken-stamp-88",
+        "slcov029"
+      ],
+      "coverage_token": "slcov029",
+      "sha256": "3317c6fa1b4ae071d652dc066a7946bd871ad49204a533ecb32e856a831f941c",
+      "bytes": 194
+    },
+    {
+      "relpath": "format-note.md",
+      "group": "text",
+      "purpose": "形式: Markdown (formattoken-mixed-91)",
+      "filename_tokens": [],
+      "body_tokens": [
+        "formattoken-mixed-91",
+        "slcov030"
+      ],
+      "coverage_token": "slcov030",
+      "sha256": "75f32364899d95d7d0ef2d371badc564a78c82341a8f1bf7f34b12a4a34deed1",
+      "bytes": 51
+    },
+    {
+      "relpath": "format-note.txt",
+      "group": "text",
+      "purpose": "形式: plain text (formattoken-mixed-91)",
+      "filename_tokens": [],
+      "body_tokens": [
+        "formattoken-mixed-91",
+        "slcov031"
+      ],
+      "coverage_token": "slcov031",
+      "sha256": "def72248571e64873cd91974be8dbe7c8e7b688cf17110f77c86023d7b1129a5",
+      "bytes": 157
+    },
+    {
+      "relpath": "english-invoice.txt",
+      "group": "text",
+      "purpose": "言語: 英語 invoice 文書",
+      "filename_tokens": [],
+      "body_tokens": [
+        "Invoice",
+        "EN-0707",
+        "slcov032"
+      ],
+      "coverage_token": "slcov032",
+      "sha256": "cc68e0ce3c2e18afb22b751c3aa51e4c32d49322fa28bfa71f6873ace0c9c519",
+      "bytes": 190
+    },
+    {
+      "relpath": "japanese-seikyu.txt",
+      "group": "text",
+      "purpose": "言語: 日本語 請求書文書",
+      "filename_tokens": [],
+      "body_tokens": [
+        "請求書番号",
+        "JP-0707",
+        "slcov033"
+      ],
+      "coverage_token": "slcov033",
+      "sha256": "3ee86d177629ddb548d6785de32147ff2c73efa1c6aa737d4e3e098226ad9e6f",
+      "bytes": 146
+    },
+    {
+      "relpath": "seikyu-lab-請求書-07.txt",
+      "group": "ja",
+      "purpose": "日本語最小: filename 既知語「請求書」",
+      "filename_tokens": [
+        "請求書",
+        "seikyu-lab-請求書-07"
+      ],
+      "body_tokens": [
+        "請求書番号JP-0707",
+        "納品書確認",
+        "slcov034"
+      ],
+      "coverage_token": "slcov034",
+      "sha256": "5a33269c6438339ea397ad48eb08299bc40f1205b87c419e3ae5b8d20b91a586",
+      "bytes": 169
+    },
+    {
+      "relpath": "english-lab-invoice-07.txt",
+      "group": "ja",
+      "purpose": "日本語最小の英語対照 (invoice)",
+      "filename_tokens": [
+        "english-lab-invoice-07"
+      ],
+      "body_tokens": [
+        "EN-0707",
+        "slcov035"
+      ],
+      "coverage_token": "slcov035",
+      "sha256": "a9afd8de15ecdb7b53331283d4ba583f18f12201292d86a9eeb4fefbe9ef27b5",
+      "bytes": 190
+    }
+  ]
+}

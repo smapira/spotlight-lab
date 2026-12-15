@@ -1,0 +1,38 @@
+[
+  {
+    "query": "kMDItemTextContent == \"*SpotlightLabProbe*\"cd",
+    "runs": 10,
+    "set_agreement": 1.0,
+    "order_agreement": 1.0,
+    "p50_latency_s": 0.0477,
+    "p95_latency_s": 0.0487,
+    "mean_latency_s": 0.0475,
+    "first_run_count": 1,
+    "id": "stab-01",
+    "description": "本文語の繰返し (SpotlightLabProbe)"
+  },
+  {
+    "query": "kMDItemFSName == \"*labinvoice-042*\"cd",
+    "runs": 10,
+    "set_agreement": 1.0,
+    "order_agreement": 1.0,
+    "p50_latency_s": 0.0488,
+    "p95_latency_s": 0.0525,
+    "mean_latency_s": 0.0494,
+    "first_run_count": 1,
+    "id": "stab-02",
+    "description": "filename 語の繰返し (labinvoice-042)"
+  },
+  {
+    "query": "(kMDItemTextContent == \"*author-aoi*\"cd && kMDItemTextContent == \"*kind-alpha*\"cd)",
+    "runs": 10,
+    "set_agreement": 1.0,
+    "order_agreement": 1.0,
+    "p50_latency_s": 0.0473,
+    "p95_latency_s": 0.0483,
+    "mean_latency_s": 0.0474,
+    "first_run_count": 1,
+    "id": "stab-03",
+    "description": "boolean grouped の繰返し"
+  }
+]

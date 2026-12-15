@@ -1,0 +1,99 @@
+[
+  {
+    "id": "bool-01",
+    "group": "bool",
+    "description": "AND: author-aoi && kind-alpha",
+    "query": "(kMDItemTextContent == \"*author-aoi*\"cd && kMDItemTextContent == \"*kind-alpha*\"cd)",
+    "returned": [
+      "bool-01.txt"
+    ],
+    "expected": [
+      "bool-01.txt"
+    ],
+    "expect_kind": "superset",
+    "verdict": "as-expected",
+    "latency_s": 0.048917333013378084,
+    "extra": {}
+  },
+  {
+    "id": "bool-02",
+    "group": "bool",
+    "description": "OR: author-aoi || author-ren",
+    "query": "(kMDItemTextContent == \"*author-aoi*\"cd || kMDItemTextContent == \"*author-ren*\"cd)",
+    "returned": [
+      "bool-01.txt",
+      "bool-02.txt",
+      "bool-03.txt",
+      "bool-04.txt",
+      "bool-05.txt"
+    ],
+    "expected": [
+      "bool-01.txt",
+      "bool-02.txt",
+      "bool-03.txt",
+      "bool-04.txt",
+      "bool-05.txt"
+    ],
+    "expect_kind": "superset",
+    "verdict": "as-expected",
+    "latency_s": 0.04877858399413526,
+    "extra": {}
+  },
+  {
+    "id": "bool-03",
+    "group": "bool",
+    "description": "grouped: (aoi||ren)&&(alpha||beta)",
+    "query": "((kMDItemTextContent == \"*author-aoi*\"cd || kMDItemTextContent == \"*author-ren*\"cd) && (kMDItemTextContent == \"*kind-alpha*\"cd || kMDItemTextContent == \"*kind-beta*\"cd))",
+    "returned": [
+      "bool-01.txt",
+      "bool-02.txt",
+      "bool-03.txt",
+      "bool-04.txt"
+    ],
+    "expected": [
+      "bool-01.txt",
+      "bool-02.txt",
+      "bool-03.txt",
+      "bool-04.txt"
+    ],
+    "expect_kind": "superset",
+    "verdict": "as-expected",
+    "latency_s": 0.04835545807145536,
+    "extra": {}
+  },
+  {
+    "id": "bool-04",
+    "group": "bool",
+    "description": "空結果: 存在しない語 (empty-result)",
+    "query": "(kMDItemTextContent == \"*author-aoi*\"cd && kMDItemTextContent == \"*no-such-token-zzz*\"cd)",
+    "returned": [],
+    "expected": [],
+    "expect_kind": "empty",
+    "verdict": "as-expected",
+    "latency_s": 0.048521666903980076,
+    "extra": {}
+  },
+  {
+    "id": "bool-05",
+    "group": "bool",
+    "description": "over-broad 候補: filler 由来の汎用語",
+    "query": "(kMDItemTextContent == \"*filler*\"cd || kMDItemTextContent == \"*generic*\"cd)",
+    "returned": [
+      "attrfn-labinvoice-042.txt",
+      "kind-check.txt",
+      "paris.txt",
+      "cat.txt",
+      "bool-05.txt",
+      "bool-06.txt",
+      "freq-once.txt",
+      "freq-dense.txt",
+      "long-doc.txt",
+      "english-lab-invoice-07.txt"
+    ],
+    "expected": [],
+    "expect_kind": "record",
+    "verdict": "recorded",
+    "latency_s": 0.04935874999500811,
+    "extra": {}
+  }
+]

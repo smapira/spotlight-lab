@@ -1,0 +1,190 @@
+[
+  {
+    "id": "text-01",
+    "group": "text",
+    "description": "語頻度: freqtoken-dense-21 (1回 vs 20回)",
+    "query": "kMDItemTextContent == \"*freqtoken-dense-21*\"cd",
+    "returned": [
+      "freq-once.txt",
+      "freq-dense.txt"
+    ],
+    "expected": [
+      "freq-once.txt",
+      "freq-dense.txt"
+    ],
+    "expect_kind": "superset",
+    "verdict": "as-expected",
+    "latency_s": 0.04867191705852747,
+    "extra": {}
+  },
+  {
+    "id": "text-02",
+    "group": "text",
+    "description": "文書長: lentoken-shared-33 (短 vs 長)",
+    "query": "kMDItemTextContent == \"*lentoken-shared-33*\"cd",
+    "returned": [
+      "short-doc.txt",
+      "long-doc.txt"
+    ],
+    "expected": [
+      "short-doc.txt",
+      "long-doc.txt"
+    ],
+    "expect_kind": "superset",
+    "verdict": "as-expected",
+    "latency_s": 0.04697979206684977,
+    "extra": {}
+  },
+  {
+    "id": "text-03",
+    "group": "text",
+    "description": "希少語: hapax-rareword-55",
+    "query": "kMDItemTextContent == \"*hapax-rareword-55*\"cd",
+    "returned": [
+      "rare-word.txt"
+    ],
+    "expected": [
+      "rare-word.txt"
+    ],
+    "expect_kind": "superset",
+    "verdict": "as-expected",
+    "latency_s": 0.04554891702719033,
+    "extra": {}
+  },
+  {
+    "id": "text-04",
+    "group": "text",
+    "description": "配置: edgetoken-place-77 (文頭 vs 文末)",
+    "query": "kMDItemTextContent == \"*edgetoken-place-77*\"cd",
+    "returned": [
+      "place-start.txt",
+      "place-end.txt"
+    ],
+    "expected": [
+      "place-start.txt",
+      "place-end.txt"
+    ],
+    "expect_kind": "superset",
+    "verdict": "as-expected",
+    "latency_s": 0.04508670896757394,
+    "extra": {}
+  },
+  {
+    "id": "text-05",
+    "group": "text",
+    "description": "timestamp 対照: timetoken-stamp-88",
+    "query": "kMDItemTextContent == \"*timetoken-stamp-88*\"cd",
+    "returned": [
+      "old-doc.txt",
+      "new-doc.txt"
+    ],
+    "expected": [
+      "old-doc.txt",
+      "new-doc.txt"
+    ],
+    "expect_kind": "superset",
+    "verdict": "as-expected",
+    "latency_s": 0.045720707974396646,
+    "extra": {}
+  },
+  {
+    "id": "text-06",
+    "group": "text",
+    "description": "形式対照: formattoken-mixed-91 (md/txt)",
+    "query": "kMDItemTextContent == \"*formattoken-mixed-91*\"cd",
+    "returned": [
+      "format-note.md",
+      "format-note.txt"
+    ],
+    "expected": [
+      "format-note.md",
+      "format-note.txt"
+    ],
+    "expect_kind": "superset",
+    "verdict": "as-expected",
+    "latency_s": 0.045475916005671024,
+    "extra": {}
+  },
+  {
+    "id": "text-07",
+    "group": "text",
+    "description": "言語対照 EN: invoice EN-0707",
+    "query": "kMDItemTextContent == \"*EN-0707*\"cd",
+    "returned": [
+      "english-invoice.txt",
+      "english-lab-invoice-07.txt"
+    ],
+    "expected": [
+      "english-invoice.txt",
+      "english-lab-invoice-07.txt"
+    ],
+    "expect_kind": "superset",
+    "verdict": "as-expected",
+    "latency_s": 0.04772516596131027,
+    "extra": {}
+  },
+  {
+    "id": "text-08",
+    "group": "text",
+    "description": "言語対照 JA: 請求書番号 (日本語)",
+    "query": "kMDItemTextContent == \"*請求書番号*\"cd",
+    "returned": [],
+    "expected": [
+      "japanese-seikyu.txt",
+      "seikyu-lab-請求書-07.txt"
+    ],
+    "expect_kind": "superset",
+    "verdict": "missing-expected",
+    "latency_s": 0.046098124934360385,
+    "extra": {}
+  },
+  {
+    "id": "text-09",
+    "group": "text",
+    "description": "日本語 filename: 請求書 (FSName)",
+    "query": "kMDItemFSName == \"*請求書*\"cd",
+    "returned": [
+      "seikyu-lab-請求書-07.txt"
+    ],
+    "expected": [
+      "seikyu-lab-請求書-07.txt"
+    ],
+    "expect_kind": "superset",
+    "verdict": "as-expected",
+    "latency_s": 0.04586870805360377,
+    "extra": {}
+  },
+  {
+    "id": "text-10",
+    "group": "text",
+    "description": "同一 JA 文書の ASCII 対照: JP-0707",
+    "query": "kMDItemTextContent == \"*JP-0707*\"cd",
+    "returned": [
+      "japanese-seikyu.txt"
+    ],
+    "expected": [
+      "japanese-seikyu.txt",
+      "seikyu-lab-請求書-07.txt"
+    ],
+    "expect_kind": "superset",
+    "verdict": "missing-expected",
+    "latency_s": 0.04556137498002499,
+    "extra": {}
+  },
+  {
+    "id": "text-11",
+    "group": "text",
+    "description": "日本語本文の陽性例: 費用",
+    "query": "kMDItemTextContent == \"*費用*\"cd",
+    "returned": [
+      "japanese-seikyu.txt"
+    ],
+    "expected": [
+      "japanese-seikyu.txt"
+    ],
+    "expect_kind": "superset",
+    "verdict": "as-expected",
+    "latency_s": 0.045537416939623654,
+    "extra": {}
+  }
+]

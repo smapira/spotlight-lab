@@ -1,0 +1,23 @@
+{
+  "campaign": "probe-phase1a",
+  "date": "2026-12-16",
+  "description": "Phase 1A black-box probe manifest (T1-01..T1-06). Queries are built from compiler.py against the independent member table datasets/probe_corpus_members.json. Order is recorded as observed order only.",
+  "seed": 20261216,
+  "volume": "/Volumes/SpotlightLab",
+  "corpus_root": "/Volumes/SpotlightLab/corpus",
+  "members": "datasets/probe_corpus_members.json",
+  "interface": "mdfind -onlyin CLI",
+  "coverage": {
+    "poll_interval_s": 5,
+    "timeout_s": 180,
+    "required": 1.0,
+    "note": "coverage 100% 未満では scored 集計から除外し、理由を ledger に残す"
+  },
+  "stability": {
+    "repeats": 10
+  },
+  "query_timeout_s": 30,
+  "probes": ["attrs", "match", "boolean", "text", "stability"],
+  "prohibited": ["reindex (mdutil -E / mdimport 誘発操作)", "research volume 外への書込み・探索", "ledger へのフルパス・内容物の記録"],
+  "gate": "G1 (人間レビュー): results/ の表が揃い、scored 実験の前提 (coverage 手順・timeout・allow-list 属性) が凍結できること"
+}

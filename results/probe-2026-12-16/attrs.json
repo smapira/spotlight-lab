@@ -1,0 +1,222 @@
+[
+  {
+    "id": "attr-01",
+    "group": "attr",
+    "description": "filename 既知語 (FSName 部分一致)",
+    "query": "kMDItemFSName == \"*labinvoice-042*\"cd",
+    "returned": [
+      "attrfn-labinvoice-042.txt"
+    ],
+    "expected": [
+      "attrfn-labinvoice-042.txt"
+    ],
+    "expect_kind": "superset",
+    "verdict": "as-expected",
+    "latency_s": 0.050959749962203205,
+    "extra": {}
+  },
+  {
+    "id": "attr-02",
+    "group": "attr",
+    "description": "本文既知語 (TextContent 部分一致)",
+    "query": "kMDItemTextContent == \"*SpotlightLabProbe*\"cd",
+    "returned": [
+      "generic-body-01.txt"
+    ],
+    "expected": [
+      "generic-body-01.txt"
+    ],
+    "expect_kind": "superset",
+    "verdict": "as-expected",
+    "latency_s": 0.048485875013284385,
+    "extra": {}
+  },
+  {
+    "id": "attr-03",
+    "group": "attr",
+    "description": "本文既知語の完全一致形",
+    "query": "kMDItemTextContent == \"SpotlightLabProbe\"cd",
+    "returned": [
+      "generic-body-01.txt"
+    ],
+    "expected": [],
+    "expect_kind": "record",
+    "verdict": "recorded",
+    "latency_s": 0.048483749967999756,
+    "extra": {}
+  },
+  {
+    "id": "attr-04",
+    "group": "attr",
+    "description": "DisplayName での filename 既知語",
+    "query": "kMDItemDisplayName == \"*labinvoice-042*\"cd",
+    "returned": [
+      "attrfn-labinvoice-042.txt"
+    ],
+    "expected": [],
+    "expect_kind": "record",
+    "verdict": "recorded",
+    "latency_s": 0.049065458006225526,
+    "extra": {}
+  },
+  {
+    "id": "attr-05",
+    "group": "attr",
+    "description": "Title 属性での既知語 (txt 対照)",
+    "query": "kMDItemTitle == \"*SpotlightLabProbe*\"cd",
+    "returned": [],
+    "expected": [],
+    "expect_kind": "record",
+    "verdict": "recorded",
+    "latency_s": 0.04612150008324534,
+    "extra": {}
+  },
+  {
+    "id": "attr-06",
+    "group": "attr",
+    "description": "Keywords 属性での既知語 (txt 対照)",
+    "query": "kMDItemKeywords == \"*SpotlightLabProbe*\"cd",
+    "returned": [],
+    "expected": [],
+    "expect_kind": "record",
+    "verdict": "recorded",
+    "latency_s": 0.046852582949213684,
+    "extra": {}
+  },
+  {
+    "id": "attr-07",
+    "group": "attr",
+    "description": "content-type 一致 (text 形式)",
+    "query": "kMDItemContentType == \"public.plain-text\"",
+    "returned": [
+      "bool-07.txt",
+      "freq-once.txt",
+      "freq-dense.txt",
+      "short-doc.txt",
+      "long-doc.txt",
+      "rare-word.txt",
+      "place-start.txt",
+      "place-end.txt",
+      "old-doc.txt",
+      "new-doc.txt",
+      "attrfn-labinvoice-042.txt",
+      "generic-body-01.txt",
+      "generic-body-02.txt",
+      "kind-check.txt",
+      "paris.txt",
+      "Paris-guide.txt",
+      "paris-france.txt",
+      "comparison.txt",
+      "cat.txt",
+      "cut.txt",
+      "cart.txt",
+      "cafe.txt",
+      "quotetest.txt",
+      "bool-01.txt",
+      "bool-02.txt",
+      "bool-03.txt",
+      "bool-04.txt",
+      "bool-05.txt",
+      "bool-06.txt",
+      "format-note.txt",
+      "english-invoice.txt",
+      "japanese-seikyu.txt",
+      "seikyu-lab-請求書-07.txt",
+      "english-lab-invoice-07.txt"
+    ],
+    "expected": [],
+    "expect_kind": "record",
+    "verdict": "recorded",
+    "latency_s": 0.05310645804274827,
+    "extra": {}
+  },
+  {
+    "id": "attr-08",
+    "group": "attr",
+    "description": "Kind 属性の観測 (text)",
+    "query": "kMDItemKind == \"*text*\"cd",
+    "returned": [
+      "bool-07.txt",
+      "freq-once.txt",
+      "freq-dense.txt",
+      "short-doc.txt",
+      "long-doc.txt",
+      "rare-word.txt",
+      "place-start.txt",
+      "place-end.txt",
+      "old-doc.txt",
+      "new-doc.txt",
+      "attrfn-labinvoice-042.txt",
+      "generic-body-01.txt",
+      "generic-body-02.txt",
+      "kind-check.txt",
+      "paris.txt",
+      "Paris-guide.txt",
+      "paris-france.txt",
+      "comparison.txt",
+      "cat.txt",
+      "cut.txt",
+      "cart.txt",
+      "cafe.txt",
+      "quotetest.txt",
+      "bool-01.txt",
+      "bool-02.txt",
+      "bool-03.txt",
+      "bool-04.txt",
+      "bool-05.txt",
+      "bool-06.txt",
+      "format-note.txt",
+      "english-invoice.txt",
+      "japanese-seikyu.txt",
+      "seikyu-lab-請求書-07.txt",
+      "english-lab-invoice-07.txt"
+    ],
+    "expected": [],
+    "expect_kind": "record",
+    "verdict": "recorded",
+    "latency_s": 0.04831662494689226,
+    "extra": {}
+  },
+  {
+    "id": "attr-09",
+    "group": "attr",
+    "description": "修飾子なし (case/diacritic 既定の観測)",
+    "query": "kMDItemTextContent == \"*SpotlightLabProbe*\"",
+    "returned": [
+      "generic-body-01.txt"
+    ],
+    "expected": [],
+    "expect_kind": "record",
+    "verdict": "recorded",
+    "latency_s": 0.04540487495251,
+    "extra": {}
+  },
+  {
+    "id": "attr-10",
+    "group": "attr",
+    "description": "修飾子 [c] のみ",
+    "query": "kMDItemTextContent == \"*SpotlightLabProbe*\"c",
+    "returned": [
+      "generic-body-01.txt"
+    ],
+    "expected": [],
+    "expect_kind": "record",
+    "verdict": "recorded",
+    "latency_s": 0.04566758300643414,
+    "extra": {}
+  },
+  {
+    "id": "attr-11",
+    "group": "attr",
+    "description": "修飾子 [d] のみ",
+    "query": "kMDItemTextContent == \"*SpotlightLabProbe*\"d",
+    "returned": [
+      "generic-body-01.txt"
+    ],
+    "expected": [],
+    "expect_kind": "record",
+    "verdict": "recorded",
+    "latency_s": 0.04835495806764811,
+    "extra": {}
+  }
+]
