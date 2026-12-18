@@ -119,7 +119,7 @@ def _execute_strategy(
     strategy: dict,
     *,
     dev_qrels: dict,
-    corpus_texts: dict,
+    corpus_texts,
     corpus_root,
     search_fn,
     k: int,
@@ -306,7 +306,7 @@ def run_campaign(
     optimize_config: dict,
     base_manifest: dict,
     dev_qrels: dict,
-    corpus_texts: dict,
+    corpus_texts,
     corpus_root,
     corpus_snapshot: str,
     qrels_sha256: str,
@@ -320,6 +320,7 @@ def run_campaign(
     use_ir_measures=None,
     clock=None,
     remote_enabled: bool = False,
+    privacy_safe_outputs: bool | None = None,
 ) -> dict:
     """Run the propose→validate→execute→record→adopt loop to budget exhaustion.
 
@@ -329,6 +330,11 @@ def run_campaign(
     """
     from . import features as features_mod
     from . import rewriters as rewriters_mod
+    if privacy_safe_outputs is None:
+        from . import benchmark as benchmark_mod
+
+        privacy_safe_outputs = (
+            base_manifest.get("corpus_version") != benchmark_mod.CORPUS_VERSION)
 
     if optimize_config.get("split") != "dev":
         raise ValueError("optimizer runs on dev only")
@@ -343,10 +349,21 @@ def run_campaign(
     ledger_path = out_path / "ledger.jsonl"
 
     rows = ledger_mod.load_ledger(ledger_path)
+    if privacy_safe_outputs and any(
+            _privacy_safe_ledger_entry(row) != row for row in rows):
+        raise ValueError(
+            "existing optimizer ledger contains per-input data; "
+            "use a fresh output directory for privacy-safe campaigns")
     tried = ledger_mod.already_tested_hashes(rows)
     trial_index = ledger_mod.next_trial_id(rows)
     clock_fn = clock or time.monotonic
     start = clock_fn()
+
+    def record_trial(entry):
+        if privacy_safe_outputs:
+            entry = _privacy_safe_ledger_entry(entry)
+        ledger_mod.append_trial(ledger_path, entry)
+        return entry
 
     baseline_norm = compiler_mod.validate_strategy(baseline_strategy)
     baseline_hash = compiler_mod.strategy_hash(baseline_norm)
@@ -425,7 +442,7 @@ def run_campaign(
             "topic_errors": errors,
             "budgets": budgets,
         }
-        ledger_mod.append_trial(ledger_path, entry)
+        entry = record_trial(entry)
         rows.append(entry)
         tried.add(baseline_hash)
         best_strategy, best_scored, best_trial = baseline_norm, entry["metrics"], 0
@@ -455,7 +472,7 @@ def run_campaign(
                 hypothesis=f"proposer raised {type(exc).__name__}: {exc}",
                 reason=f"proposer-error: {exc}", model="proposer", model_version="?",
                 prompt_hash="error", tokens=0, cost=0.0)
-            ledger_mod.append_trial(ledger_path, entry)
+            entry = record_trial(entry)
             rows.append(entry)
             trial_index += 1
             continue
@@ -471,7 +488,7 @@ def run_campaign(
                 model=proposal.model, model_version=proposal.model_version,
                 prompt_hash=proposal.prompt_hash, tokens=proposal.tokens, cost=float(proposal.cost),
                 strategy=getattr(proposal, "strategy", {}))
-            ledger_mod.append_trial(ledger_path, entry)
+            entry = record_trial(entry)
             rows.append(entry)
             cost_total += float(proposal.cost)
             trial_index += 1
@@ -485,7 +502,7 @@ def run_campaign(
                 model=proposal.model, model_version=proposal.model_version,
                 prompt_hash=proposal.prompt_hash, tokens=proposal.tokens, cost=float(proposal.cost),
                 strategy=normalized, strategy_hash=digest)
-            ledger_mod.append_trial(ledger_path, entry)
+            entry = record_trial(entry)
             rows.append(entry)
             cost_total += float(proposal.cost)
             trial_index += 1
@@ -514,7 +531,7 @@ def run_campaign(
                 prompt_hash=proposal.prompt_hash, tokens=proposal.tokens,
                 cost=float(proposal.cost),
                 strategy=normalized, strategy_hash=digest)
-            ledger_mod.append_trial(ledger_path, entry)
+            entry = record_trial(entry)
             rows.append(entry)
             tried.add(digest)
             cost_total += float(proposal.cost)
@@ -551,7 +568,7 @@ def run_campaign(
                 "failure_reason": f"crash: {type(exc).__name__}: {exc}",
                 "budgets": budgets,
             }
-            ledger_mod.append_trial(ledger_path, entry)
+            entry = record_trial(entry)
             rows.append(entry)
             tried.add(digest)
             cost_total += float(proposal.cost)
@@ -601,7 +618,7 @@ def run_campaign(
             "topic_errors": errors,
             "budgets": budgets,
         }
-        ledger_mod.append_trial(ledger_path, entry)
+        entry = record_trial(entry)
         rows.append(entry)
         tried.add(digest)
         cost_total += float(proposal.cost)
@@ -647,7 +664,8 @@ def run_campaign(
                         corpus_snapshot, qrels_sha256, coverage)
     # T4-01: campaigns whose space carries the ``rewriter`` dim are contrast
     # experiments — freeze the arm comparison table alongside the ledger.
-    if "rewriter" in (optimize_config.get("search_space") or {}):
+    if ("rewriter" in (optimize_config.get("search_space") or {})
+            and not privacy_safe_outputs):
         from . import contrast as contrast_mod
 
         k_contrast = int(base_manifest.get("k", evaluator_mod.DEFAULT_K))
@@ -655,6 +673,65 @@ def run_campaign(
             out_path, rows, dev_qrels, k=k_contrast,
             campaign=str(optimize_config.get("campaign", "")))
     return summary_out
+
+
+def _privacy_safe_ledger_entry(entry: dict) -> dict:
+    """Keep aggregate trial evidence and discard per-input campaign details."""
+    try:
+        safe_strategy = compiler_mod.validate_strategy(entry.get("strategy") or {})
+    except Exception:
+        safe_strategy = {
+            "schema_version": 1, "source": ["filename"], "extractor": "tokens",
+            "max_terms": 3, "fields": ["kMDItemFSName"], "operator": "OR",
+            "max_queries": 1, "match": "substring", "modifiers": "cd",
+            "rewriter": "none", "rewriter_params": {},
+        }
+    metrics = entry.get("metrics") or {}
+    aggregate_metrics = {
+        key: metrics[key]
+        for key in ("aggregate", "n_scored", "n_excluded_or_disqualified",
+                    "exclusions_by_reason", "metric_engine")
+        if key in metrics
+    }
+    dataset = entry.get("dataset") or {}
+    return {
+        "trial_id": entry.get("trial_id"),
+        "timestamp": entry.get("timestamp"),
+        "strategy": safe_strategy,
+        "strategy_hash": entry.get("strategy_hash"),
+        "parent_trial": entry.get("parent_trial"),
+        "hypothesis": "candidate details withheld",
+        "dataset": {
+            key: dataset[key]
+            for key in ("corpus_version", "corpus_snapshot", "split",
+                        "qrels_sha256")
+            if key in dataset
+        },
+        "os_build": entry.get("os_build"),
+        "coverage": entry.get("coverage"),
+        "adapter": "scoped local adapter",
+        "queries": {},
+        "outputs_ref": {},
+        "metrics": aggregate_metrics,
+        "latency_s": {
+            key: (entry.get("latency_s") or {})[key]
+            for key in ("mean", "p50", "p95")
+            if key in (entry.get("latency_s") or {})
+        },
+        "model": entry.get("model"),
+        "model_version": entry.get("model_version"),
+        "prompt_hash": entry.get("prompt_hash"),
+        "tokens": entry.get("tokens"),
+        "cost": entry.get("cost"),
+        "decision": entry.get("decision"),
+        "failure_reason": ("details redacted"
+                           if entry.get("failure_reason") else ""),
+        "budgets": {
+            key: value
+            for key, value in (entry.get("budgets") or {}).items()
+            if isinstance(value, (int, float, bool))
+        },
+    }
 
 
 def _discard_entry(trial_id, parent, budgets, os_build, coverage, base_manifest,

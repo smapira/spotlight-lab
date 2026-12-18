@@ -135,6 +135,8 @@ def test_write_corpus_stays_under_root(tmp_path):
     snap = benchmark.corpus_snapshot(root)
     assert snap["digest"] == benchmark.spec_digest(s["files"])
     assert snap["file_count"] == 56
+    streamed = benchmark.corpus_snapshot(root, include_files=False)
+    assert streamed == {"digest": snap["digest"], "file_count": snap["file_count"]}
 
 
 def _coverage_fake_factory(members):

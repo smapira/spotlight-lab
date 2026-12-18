@@ -267,30 +267,95 @@ def write_corpus(root, files: dict) -> None:
         target.write_text(body, encoding="utf-8")
 
 
-def corpus_snapshot(root) -> dict:
+def corpus_snapshot(root, *, include_files: bool = True) -> dict:
     """Digest the on-disk corpus root (sorted relpath + bytes).
 
     The digest construction matches :func:`spec_digest`, so the frozen
-    manifest digest verifies directly against the on-disk snapshot.
+    manifest digest verifies directly against the on-disk snapshot. Large
+    campaigns can omit per-file metadata while retaining the exact digest.
     """
     root_path = Path(root)
-    entries = []
-    for path in sorted(p for p in root_path.rglob("*") if p.is_file()):
-        rel = path.relative_to(root_path).as_posix()
-        data = path.read_bytes()
-        entries.append({
-            "relpath": rel,
-            "sha256": hashlib.sha256(data).hexdigest(),
-            "bytes": len(data),
-        })
+    paths = sorted(p for p in root_path.rglob("*") if p.is_file())
+    entries = [] if include_files else None
     h = hashlib.sha256()
-    for e in entries:
-        h.update(e["relpath"].encode("utf-8"))
+    for path in paths:
+        rel = path.relative_to(root_path).as_posix()
+        body_digest = hashlib.sha256()
+        byte_count = 0
+        with path.open("rb") as body_file:
+            for chunk in iter(lambda: body_file.read(1024 * 1024), b""):
+                body_digest.update(chunk)
+                byte_count += len(chunk)
+        h.update(rel.encode("utf-8"))
         h.update(b"\0")
-        h.update(bytes.fromhex(e["sha256"]))
+        h.update(body_digest.digest())
         h.update(b"\0")
-    return {"digest": h.hexdigest()[:16], "file_count": len(entries),
-            "files": entries}
+        if entries is not None:
+            entries.append({
+                "relpath": rel,
+                "sha256": body_digest.hexdigest(),
+                "bytes": byte_count,
+            })
+    result = {"digest": h.hexdigest()[:16], "file_count": len(paths)}
+    if entries is not None:
+        result["files"] = entries
+    return result
+
+
+class CorpusTextStore:
+    """Read corpus bodies on demand instead of retaining the corpus in RAM.
+
+    ``iter_texts`` yields one decoded body at a time for aggregate statistics.
+    Iteration order is intentionally unspecified: document frequency is an
+    order-independent count, while extraction tie-breaking follows the
+    source document's own token order.
+    """
+
+    def __init__(self, root):
+        self.root = Path(root)
+        self._resolved_root = self.root.resolve()
+
+    def _path_for(self, relpath) -> Path:
+        rel = Path(relpath)
+        if rel.is_absolute() or ".." in rel.parts:
+            raise KeyError(relpath)
+        path = self.root / rel
+        try:
+            path.resolve().relative_to(self._resolved_root)
+        except (OSError, ValueError):
+            raise KeyError(relpath) from None
+        if not path.is_file():
+            raise KeyError(relpath)
+        return path
+
+    def __getitem__(self, relpath) -> str:
+        path = self._path_for(relpath)
+        return path.read_text(encoding="utf-8", errors="replace")
+
+    def __contains__(self, relpath) -> bool:
+        try:
+            self._path_for(relpath)
+        except (KeyError, OSError, TypeError):
+            return False
+        return True
+
+    def get(self, relpath, default=None):
+        try:
+            return self[relpath]
+        except KeyError:
+            return default
+
+    def iter_texts(self):
+        """Yield ``(relative_path, body)`` pairs without caching bodies."""
+        for path in self.root.rglob("*"):
+            if not path.is_file():
+                continue
+            try:
+                path.resolve().relative_to(self._resolved_root)
+            except (OSError, ValueError):
+                continue
+            yield path.relative_to(self.root).as_posix(), path.read_text(
+                encoding="utf-8", errors="replace")
 
 
 def build_members(seed: int, files: dict, order: list, topics: dict) -> dict:

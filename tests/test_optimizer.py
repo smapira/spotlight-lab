@@ -79,6 +79,7 @@ def _fake_search_factory(root, files):
 
 
 def _run(tmp_path, proposer="stub", max_trials=4, **over):
+    privacy_safe_outputs = over.pop("privacy_safe_outputs", False)
     spec = _spec()
     root = tmp_path / "bench"
     benchmark.write_corpus(root, spec["files"])
@@ -95,7 +96,7 @@ def _run(tmp_path, proposer="stub", max_trials=4, **over):
         qrels_sha256=benchmark.qrels_hash(qrels["dev"]), coverage=1.0, os_build="test-build",
         out_dir=out, search_fn=_fake_search_factory(root, spec["files"]),
         baseline_strategy=BASELINE, proposer_name=proposer, seed=20261216,
-        use_ir_measures=False)
+        use_ir_measures=False, privacy_safe_outputs=privacy_safe_outputs)
     return summary, out
 
 
@@ -206,3 +207,50 @@ def test_selection_is_deterministic_hit_then_mrr(tmp_path):
     accepted = [r for r in rows if r["decision"] == "accepted"]
     hits = [r["metrics"]["aggregate"]["Hit@100"] for r in accepted]
     assert hits == sorted(hits)  # never regresses
+
+
+def test_privacy_safe_optimizer_persists_aggregates_only(tmp_path):
+    summary, out = _run(tmp_path, proposer="grid", max_trials=2,
+                        privacy_safe_outputs=True)
+    assert summary["n_trials"] == 3
+    rows = ledger.load_ledger(out / "ledger.jsonl")
+    assert rows
+    for row in rows:
+        assert row["queries"] == {}
+        assert row["outputs_ref"] == {}
+        assert "topic_errors" not in row
+        assert "expansion" not in row
+        assert "split_topics" not in row["dataset"]
+    artifact_text = "\n".join(
+        path.read_text(encoding="utf-8")
+        for path in out.iterdir() if path.is_file())
+    assert "FB-EN-" not in artifact_text
+    assert "bmk-en-01-harbor-invoice-src.txt" not in artifact_text
+    assert "harbor" not in artifact_text
+
+
+def test_privacy_safe_entry_redacts_invalid_candidate_payloads():
+    entry = {
+        "trial_id": 1,
+        "timestamp": "synthetic-time",
+        "strategy": {"schema_version": 1, "fields": ["restricted candidate text"]},
+        "strategy_hash": "hash",
+        "parent_trial": 0,
+        "hypothesis": "restricted candidate text",
+        "dataset": {"corpus_version": "private", "corpus_snapshot": "snapshot",
+                    "split": "dev", "qrels_sha256": "qrels",
+                    "split_topics": ["restricted document id"]},
+        "os_build": "test",
+        "coverage": 1.0,
+        "queries": {"restricted document id": ["restricted candidate text"]},
+        "outputs_ref": {"restricted document id": ["restricted document id"]},
+        "expansion": {"restricted document id": ["restricted candidate text"]},
+        "metrics": {"aggregate": {"Hit@100": 1.0}},
+        "latency_s": {"mean": 0.01},
+        "decision": "rejected",
+        "failure_reason": "restricted document id",
+    }
+    safe = optimizer._privacy_safe_ledger_entry(entry)
+    assert "restricted" not in json.dumps(safe).lower()
+    assert safe["queries"] == {}
+    assert safe["outputs_ref"] == {}

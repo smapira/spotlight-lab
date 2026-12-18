@@ -108,17 +108,27 @@ def dir_candidates(source_filename: str) -> list[str]:
     return out
 
 
-def build_idf(corpus_texts: dict) -> dict:
-    """Compute idf = log(1+N/df) over body-candidate vocabularies + filenames."""
-    doc_terms: list[set] = []
-    for relpath, body in corpus_texts.items():
-        terms = set(body_candidates(body)) | set(filename_candidates(relpath))
-        doc_terms.append(terms)
-    n_docs = len(doc_terms) or 1
+def build_idf(corpus_texts) -> dict:
+    """Compute idf = log(1+N/df) using one document body at a time.
+
+    ``corpus_texts`` may be a normal mapping or expose ``iter_texts()``.
+    Only document frequencies and the current document's unique terms stay
+    resident; corpus bodies and a per-document term-set table are not kept.
+    """
+    if hasattr(corpus_texts, "iter_texts"):
+        documents = corpus_texts.iter_texts()
+    elif hasattr(corpus_texts, "items"):
+        documents = corpus_texts.items()
+    else:
+        documents = iter(corpus_texts)
     df: dict = {}
-    for terms in doc_terms:
+    n_docs = 0
+    for relpath, body in documents:
+        n_docs += 1
+        terms = set(body_candidates(body)) | set(filename_candidates(relpath))
         for term in terms:
             df[term] = df.get(term, 0) + 1
+    n_docs = n_docs or 1
     return {term: math.log(1.0 + n_docs / count) for term, count in df.items()}
 
 

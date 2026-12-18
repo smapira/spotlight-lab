@@ -31,13 +31,13 @@ The project seeks an empirical model of observable behavior, not a claim to reco
 
 | Method | Role | Adoption |
 | --- | --- | --- |
-| Controlled experiments / factorial design | Isolate the effects of attributes, operators and interactions using synthetic fixtures | Core, Phase 1 |
-| Karpathy autoresearch | Agent proposes changes, runs fixed evaluation, records evidence and retains improvements | Core, Phase 1; engineering workflow, not a peer-reviewed retrieval method |
-| Rewrite–Retrieve–Read (Ma et al., 2023) | Decouple query construction from a frozen retrieval engine | Core architectural principle; no reinforcement learning initially |
-| TF-IDF term selection | Deterministic query-generation baseline using training-corpus statistics | Phase 1 |
-| Pseudo-relevance feedback (RM3-inspired) | Expand queries using terms extracted from initial results | Phase 2; adapted to accessible documents, not a claim of exact RM3 equivalence |
-| Query2doc (Wang et al., 2023) | Generate context or pseudo-document text and derive Spotlight-compatible search terms | Phase 2; adapted method |
-| DSPy MIPRO | Optimize prompts and examples using an external retrieval metric | Phase 3, only if LLM rewriting provides measurable benefit |
+| Controlled experiments / factorial design | Isolate the effects of attributes, operators and interactions using synthetic fixtures | Implemented and exercised in T1 |
+| Karpathy autoresearch | Agent proposes changes, runs fixed evaluation, records evidence and retains improvements | Implemented as a constrained T3 workflow; engineering pattern, not a peer-reviewed retrieval method |
+| Rewrite–Retrieve–Read (Ma et al., 2023) | Decouple query construction from a frozen retrieval engine | Architectural principle reflected in the strategy/compiler/adapter/evaluator boundaries |
+| TF-IDF term selection | Deterministic query-generation baseline using training-corpus statistics | Implemented in T2 baselines and T3 strategy search |
+| Pseudo-relevance feedback (RM3-inspired) | Expand queries using terms extracted from initial results | Implemented and contrasted in T4; adapted method, not a claim of exact RM3 equivalence |
+| Query2doc (Wang et al., 2023) | Generate context or pseudo-document text and derive Spotlight-compatible search terms | T4 stub path implemented and tested; real-LLM effectiveness has not been measured |
+| DSPy MIPRO | Optimize prompts and examples using an external retrieval metric | Not implemented: conditional G4 was not met, so adoption was deferred |
 
 The default research loop uses deterministic evaluation. The agent proposes hypotheses; it does not grade its own experiments. Training a new language model is out of scope for the MVP.
 
@@ -231,13 +231,18 @@ Every trial records strategy hash, parent trial, hypothesis, dataset and split h
 
 Use an isolated research corpus and read-only search operations. Never allow automatic reindexing or file changes outside the explicitly designated research volume. Do not transmit personal file contents, full paths, credentials or private metadata to a remote LLM by default. Use local models or public/synthetic research data for agent diagnostics. The evaluator and sealed labels are outside agent write scope. Apply explicit API and time limits and record failed trials as well as successful ones.
 
-## 10. Roadmap
+## 10. Implementation status
 
-- Phase 0: Freeze benchmark protocol; verify index completeness and baseline reproducibility.
-- Phase 1: Implement probes, constrained strategy search, deterministic baseline optimizer and autoresearch-style agent loop.
-- Phase 2: Add PRF-inspired expansion and Query2doc-inspired rewriting; measure benefit and cost.
-- Phase 3: Evaluate DSPy MIPRO prompt optimization if warranted; validate on sealed test sets.
-- Phase 4: Export validated strategies for Kaseifu; separately evaluate destination recommendation and human cognitive workload.
+The historical phase labels in early design notes differ from the task IDs used during implementation. Current status follows T0–T5 in [`documents/plans/implementation-plan.md`](documents/plans/implementation-plan.md):
+
+- **T0 — Environment and CLI:** implemented (Python/uv setup and `doctor`).
+- **T1 — Spotlight probe:** implemented and run on the isolated synthetic volume; observations and limits are recorded.
+- **T2 — Benchmark:** evaluator, baselines and fallback synthetic campaign implemented and run. The original T2 campaign used the fallback because Robust04 was not then available; a separate Robust04 campaign is now being prepared and remains blocked on resolving the topic universe.
+- **T3 — Research loop:** strategy validation, ledger, grid/random search and stub proposer implemented and run on dev data. This does not establish real-LLM effectiveness.
+- **T4 — Optimization contrasts:** PRF- and Query2doc-inspired comparisons implemented and run with the available stub path. DSPy/MIPRO was not implemented because its G4 entry condition was not met.
+- **T5 — Report and export:** report, validated fallback strategy export and final sealed evaluation implemented and recorded.
+
+**Not completed or not claimed:** a Robust04-based campaign, measured real-LLM rewriting, DSPy/MIPRO optimization, and downstream destination-recommendation or cognitive-load evaluation. These are data-access, evidence, conditional-scope, or out-of-scope limitations—not missing implementation of the completed T0–T5 harness.
 
 Measured gains are reported only for the measured conditions in [`documents/research-report.md`](documents/research-report.md) (fallback synthetic corpus, n=4 sealed topics with overlapping intervals); no general superiority is claimed.
 

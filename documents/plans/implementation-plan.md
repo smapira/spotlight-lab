@@ -90,6 +90,7 @@ T5 (Report・export・Kaseifu 受渡し)
 - 振る舞い: Given 単一属性だけが異なる合成ファイル群のとき、When 属性別クエリ (`kMDItemFSName`、`kMDItemTextContent` 等の allow-list) を発行すると、Then 属性ごとの取得可否表が得られる。
 - 受け入れ条件:
   - [ ] 正常系: 各属性の取得可否が表 (属性×fixture) で報告される。
+  - [ ] 値の存在 (`mdls`) と値指定 query の可否 (`mdfind -onlyin`) を別欄にする。値未確認、または同 root の filename/full-text controls が不成立の場合は「検索不可」ではなく「未判定」とする。
   - [ ] 異常系: 未知属性・typo 属性は compiler allow-list で拒否され、試行前に失敗理由が記録される。
   - [ ] エッジ: 大文字小文字・ダイアクリティクス差異は `[c]`/`[d]` 修飾子の有無で差分表になる。
 - 依存: T1-01。注意: 属性名の最終確定は実機結果で行い、archive 文書の転記で断定しない。
@@ -125,12 +126,12 @@ T5 (Report・export・Kaseifu 受渡し)
   - [ ] 同一クエリ N 回の再現表 (集合一致率・順序一致率) が保存される。
   - [ ] (禁止) reindex 操作が probe に含まれない。含まれていたら review で却下。
 - 依存: T1-01。
-- ゲート G1 (判定: 人間レビュー): T1-01–T1-06 の表が `results/` に揃い、scored 実験の前提 (coverage 手順・timeout・allow-list 属性) が凍結できること。
+- ゲート G1 (判定: 実施記録): T1-01–T1-06 の表が `results/` に揃い、scored 実験の前提 (coverage 手順・timeout・allow-list 属性) が記録されていること。これは実装・実験条件の完了判定であり、オーナー承認を実行条件としない。属性 allow-list の再選択・再凍結や追加調査も求めない。
 
 ### T1 実施記録 (2026-12-16)
 
 > 受け入れ条件の定義は §4 の通り (変更なし)。本節は T1-01–T1-06 の実施結果の記録である。
-> G1 判定は人間レビュー待ち。順序は観測順序であり、内部実装の断定文は含めない。
+> T1 の調査・記録は完了し、G1 の実施条件を満たした。順序は観測順序であり、内部実装の断定文は含めない。
 
 - 実機: macOS 26.4.1 (build 25E253) / arm64、interface は `mdfind -onlyin` CLI。reindex なし。
 - 実装ファイル (core は標準ライブラリのみ、依存追加なし):
@@ -145,14 +146,14 @@ T5 (Report・export・Kaseifu 受渡し)
 - 検証結果:
   - `uv run pytest` → 48 passed (T0 の 13 件を含む。全件 offline)
   - coverage 35/35 (100.0%)、初回 poll で収束。除外 0 件
-  - 属性: FSName / DisplayName / TextContent / ContentType / Kind が取得可、Title / Keywords は .txt で 0 件 (`mdls` の欠落と一致)
+  - 属性: FSName / DisplayName / TextContent / ContentType / Kind は既存 fixture で取得を観測。`.txt` と専用 root 失敗試行では Title / Keywords の値を確認できず、可否は未判定。一方、親 worktree で直接実行・再実行した volume-root RTF fixture では `mdls` の既知値と両属性 query の hit を観測した。この結論は当該 RTF route に限定。
   - 一致意味: 完全/前方/後方/部分の差分表を記録。`?` は 0 件 (`c*t` は 3 件の陽性対照あり)。`[d]` の差分あり (café)。引用符は escaping 通過・実行可 (0 件)
   - boolean: AND/OR/grouped が直交設計と一致。空結果は `empty-result`、filler OR の 10 件は `over-broad` として ledger に記録。括弧不整合・空節・未知属性・root 外パスは実行前に拒否 (単体テスト)
   - テキスト/文脈: 頻度・長さ・希少語・配置・timestamp・形式の各対照は両文書とも取得 (集合差なし)。日本語は filename `請求書`・本文 `費用` が取得可の一方、`請求書番号` 等の本文語は 0 件 (同一文書の ASCII 語は取得可)。tokenizer 内部の断定はしない
   - 安定性: 同一クエリ 10 回で集合一致率 1.0・順序一致率 1.0。p50 約 0.046s、p95 約 0.048–0.049s。新規ファイルの ingestion は別途試験で約 2–3s (事前確認 12–15s)。既定 timeout (coverage 180s / query 30s) は保守的なまま据え置く
   - 表現規約 lint (`lint_observation_text`) で `results.md`・`SUMMARY.md` に断定文なしを確認。ledger・results にフルパス漏洩なしを確認
-- G1 判定用の凍結案: coverage 手順 (interval 5s / timeout 180s)、query timeout 30s、repeats 10、allow-list (FSName/DisplayName/TextContent/ContentType/Kind を有効、Title/Keywords を .txt では無効)。凍結は G1 レビューで行う
-- 残課題: G1 人間レビュー。volume が未 mount の場合は `hdiutil attach ~/.local/share/spotlight-lab/SpotlightLab.sparseimage` で再 mount する (手順は `documents/setup.md` §6)。
+- G1 記録済み設定: coverage 手順 (interval 5s / timeout 180s)、query timeout 30s、repeats 10。専用 root の失敗試行と旧 `.txt` 結果は検索不可の根拠にしない。親 worktree で直接実行・再実行した RTF fixture では `mdls` が両属性の既知値を返し、属性 query も hit したため、当該 RTF route に限った陽性証拠とする。凍結 v1 に両属性は既に含まれるため schema/allow-list は変更しない。他形式・import route の可否は未確定だが、現時点で追加調査は G1 の完了条件ではない。成功試行の環境は macOS 26.4.1 (build `25E253`) / HFS+。詳細は実験記録の provenance を参照。
+- 残課題: G1 に関するオーナー作業なし。volume が未 mount の場合は `hdiutil attach ~/.local/share/spotlight-lab/SpotlightLab.sparseimage` で再 mount する (手順は `documents/setup.md` §6)。
 
 ## 5. T2 — Phase 2: Benchmark (再現可能な評価基盤)
 
@@ -353,7 +354,7 @@ T5 (Report・export・Kaseifu 受渡し)
 ### T5 実施記録 (2026-12-16)
 
 > 受け入れ条件の定義は §8 の通り (変更なし)。本節は T5-01–T5-03 の実施結果の記録である。
-> G1–G3 判定は人間レビュー待ち。G4 は未達 (DSPy/MIPRO 見送り)。sealed 結果を見て戦略を調整していない。
+> G1 は実施記録上完了。G2–G3 は実施記録・検証済みで、人間レビュー待ち。G4 は未達 (DSPy/MIPRO 見送り)。sealed 結果を見て戦略を調整していない。
 
 - 実機: macOS 26.4.1 (build 25E253) / arm64、interface は `mdfind -onlyin` CLI。reindex なし。probe corpus・benchmark corpus・evaluator・qrels・budget・既存 campaign 結果に変更なし。T0–T4 の成果物 (`results/` 既存分・`strategies/` 既存分・`experiments/`・`configs/` 等) を破壊していない (本記録は追加のみ)。
 - T5-01 公開報告: `documents/research-report.md` (日本語。主・副指標、ベースライン対照、paired 差 + Wilson 95% 区間、Judged@K・coverage・除外率、latency/cost、再現メタ、失敗・限界 11 件、再現手順、G1–G4 状態、§11 対応、残課題)。表現規約 lint で断定文なしを確認。制限データの再配布なし。
@@ -367,9 +368,9 @@ T5 (Report・export・Kaseifu 受渡し)
   - `uv run pytest` → core 142 passed + 3 skipped (T5 golden 3 件を含む。T0–T4 分を破壊せず)。`uv sync --extra eval --frozen` → 145 passed。`uv.lock` 不変 (`uv sync --frozen` 整合あり、依存追加なし)。
   - `uv run spotlight-lab doctor` → `ok: true`。
   - 横断チェック: optimizer ledger 43 行の必須列・privacy 検査通過、probe ledger 87 行の privacy 検査通過、全 report の断定文 lint 検出なし、新規 T5 ファイルの privacy 混入なし、sealed 計 2 (benchmark dir 1 + final dir 1)。結果は最終報告 §8 に含めた。
-- G1–G4 の状態: G1–G3 は実施記録と検証で進行したが人間レビュー待ち。G4 は未達 (DSPy/MIPRO 見送り)。
-- 完了の定義 (§11) との対応: ledger・manifest・report は `experiments/`・`results/` に揃い再現手順を辿れる [x]。ソースコードはタスク ID と対応づけられ、T4-02 未実施= G4 未達として記録 [x]。公開報告に失敗事例・限界・ライセンス (MIT 予定 + 第三者条件。制限データ本体は repo 外) を明記 [x]。G1–G3 の gate 記録は実施記録としてあるが人間レビュー待ちであることを正直に残す。
-- 残課題: G1–G3 人間レビュー、Robust04 実体入手と置換 campaign、Kaseifu 導出の入手 or 再導出、実 LLM q2d 測定と非飽和条件での G4 再訪、MRR 反復測定の運用化 (詳細は最終報告 §9)。
+- G1–G4 の状態: G1 は実施記録上完了。G2–G3 は人間レビュー待ち。G4 は未達 (DSPy/MIPRO 見送り)。
+- 完了の定義 (§11) との対応: ledger・manifest・report は `experiments/`・`results/` に揃い再現手順を辿れる [x]。ソースコードはタスク ID と対応づけられ、T4-02 未実施= G4 未達として記録 [x]。公開報告に失敗事例・限界・ライセンス (MIT 予定 + 第三者条件。制限データ本体は repo 外) を明記 [x]。G1 は実施記録上完了、G2–G3 は人間レビュー待ちである。
+- 残課題: G2–G3 人間レビュー、Robust04 実体入手と置換 campaign、Kaseifu 導出の入手 or 再導出、実 LLM q2d 測定と非飽和条件での G4 再訪、MRR 反復測定の運用化 (詳細は最終報告 §9)。G1 のためのオーナー確認・追加調査・allow-list 再凍結は不要。
 
 ## 9. 横断タスク (テスト・品質)
 

@@ -4,6 +4,17 @@ coverage: 35/35 (100.0%, converged=True)
 
 順序は観測順序であり、Spotlight 内部のランキングを示すものではない。
 
+> **T1-02 訂正・追補:** `attr-05` / `attr-06` の 0 件は、当時の `.txt`
+> fixtures で `mdls` が Title / Keywords の値を返していなかった条件での
+> 結果である。これを「属性検索不可」の証拠とは扱わない。別形式の既知 metadata
+> fixture を使った追試も、新規 fixture root 自体が indexing poll に収束せず、
+> `mdls` の値確認前提を満たせず、この試行は未判定である。一方、別の volume-root
+> RTF 試行では既知 Title / Keywords 値を `mdls` で確認し、それぞれの属性 query
+> が fixture を返すことを親 worktree で直接実行・再実行して確認した。この陽性結果は
+> 当該 RTF route に限定する。
+> Raw capture (`attrs.json`) は変更せず保持する。試行ごとの詳細と provenance:
+> [`results/attribute-reprobe-2026-12-19/`](../attribute-reprobe-2026-12-19/)。
+
 ## 属性可用性 (T1-02)
 
 | probe | query | returned | expected | verdict | latency_s |

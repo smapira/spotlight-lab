@@ -1,5 +1,8 @@
 """Features (term extraction) tests. Offline."""
 
+import math
+import tracemalloc
+
 from spotlight_lab import benchmark, features
 
 STRATEGY_A = {
@@ -36,3 +39,35 @@ def test_metadata_contributes_nothing_documented():
     texts = dict(spec["files"])
     only_meta = dict(STRATEGY_A, source=["metadata"])
     assert features.extract_terms(only_meta, "bmk-en-01-harbor-invoice-src.txt", texts) == []
+
+
+def test_idf_streams_large_synthetic_corpus_with_bounded_memory():
+    def documents():
+        for i in range(20_000):
+            yield f"synthetic-document-{i}.txt", "sharedword alpha beta"
+
+    tracemalloc.start()
+    try:
+        idf = features.build_idf(documents())
+        _, peak = tracemalloc.get_traced_memory()
+    finally:
+        tracemalloc.stop()
+
+    assert idf["sharedword"] == math.log(2)
+    assert peak < 2_000_000
+
+
+def test_corpus_text_store_reads_on_demand_and_streams_idf(tmp_path):
+    root = tmp_path / "synthetic"
+    root.mkdir()
+    (root / "first.txt").write_text("sharedword alpha", encoding="utf-8")
+    (root / "second.txt").write_text("sharedword beta", encoding="utf-8")
+    store = benchmark.CorpusTextStore(root)
+
+    assert store.get("first.txt") == "sharedword alpha"
+    assert "second.txt" in store
+    assert "../outside.txt" not in store
+    assert features.build_idf(store) == features.build_idf({
+        "first.txt": "sharedword alpha",
+        "second.txt": "sharedword beta",
+    })

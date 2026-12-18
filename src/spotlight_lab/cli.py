@@ -546,6 +546,8 @@ def run_optimize(args) -> int:
     manifest_path = args.manifest or optimize_config.get("base_manifest")
     base_manifest = json.loads(Path(manifest_path).read_text(encoding="utf-8"))
     corpus_root = args.root or base_manifest.get("corpus_root") or default_benchmark_root()
+    privacy_safe_outputs = (
+        base_manifest.get("corpus_version") != benchmark_mod.CORPUS_VERSION)
     members = json.loads(Path(args.members).read_text(encoding="utf-8"))
     dev_qrels = json.loads(Path(args.qrels_dev).read_text(encoding="utf-8"))
     baseline_strategy = json.loads(Path(args.strategy).read_text(encoding="utf-8"))
@@ -573,6 +575,11 @@ def run_optimize(args) -> int:
     proposer_name = args.proposer or optimize_config.get("proposer", "stub")
     out_dir = args.out_dir or f"results/{optimize_config.get('campaign')}-{proposer_name}"
     out_path = Path(out_dir)
+    display_out_dir = out_path.name if privacy_safe_outputs else str(out_path)
+    if (privacy_safe_outputs and out_path.exists()
+            and any(out_path.iterdir())):
+        print("optimize-refused: privacy-safe output directory must be empty")
+        return 2
 
     # Coverage gate: scored trials require full coverage (same rule as T2).
     coverage = probe_mod.measure_coverage(
@@ -580,18 +587,26 @@ def run_optimize(args) -> int:
         interval_s=float(base_manifest.get("coverage_interval_s", 5.0)),
         timeout_s=float(base_manifest.get("coverage_timeout_s", 180.0)))
     (out_path).mkdir(parents=True, exist_ok=True)
+    coverage_output = dict(coverage)
+    if privacy_safe_outputs:
+        coverage_output = {
+            key: coverage[key]
+            for key in ("coverage", "found", "total", "converged",
+                        "attempts", "elapsed_s")
+            if key in coverage
+        }
     (out_path / "coverage.json").write_text(
-        json.dumps(coverage, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+        json.dumps(coverage_output, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
     if not coverage.get("converged"):
-        print(json.dumps({"out_dir": str(out_path), "coverage": coverage},
+        print(json.dumps({"out_dir": display_out_dir, "coverage": coverage_output},
                          indent=2, ensure_ascii=False))
         return 1
-    snapshot = benchmark_mod.corpus_snapshot(corpus_root)
+    snapshot = benchmark_mod.corpus_snapshot(corpus_root, include_files=False)
     if snapshot["digest"] != base_manifest.get("expected_snapshot"):
         print(f"snapshot-mismatch: on-disk {snapshot['digest']!r} != "
               f"manifest {base_manifest.get('expected_snapshot')!r}")
         return 2
-    corpus_texts = benchmark_mod.read_corpus_texts(corpus_root)
+    corpus_texts = benchmark_mod.CorpusTextStore(corpus_root)
     engine = {"auto": None, "ir-measures": True, "stdlib": False}[args.engine]
     from . import spotlight as spotlight_mod
 
@@ -603,11 +618,12 @@ def run_optimize(args) -> int:
         out_dir=out_path, search_fn=spotlight_mod.search,
         baseline_strategy=baseline_strategy, proposer_name=proposer_name,
         seed=int(optimize_config.get("seed", 20261216)),
-        use_ir_measures=engine, remote_enabled=bool(args.remote_enabled))
+        use_ir_measures=engine, remote_enabled=bool(args.remote_enabled),
+        privacy_safe_outputs=privacy_safe_outputs)
     print(json.dumps({
         "campaign": summary.get("campaign"),
         "proposer": summary.get("proposer"),
-        "out_dir": str(out_path),
+        "out_dir": display_out_dir,
         "n_trials": summary.get("n_trials"),
         "accepted": summary.get("n_accepted"),
         "rejected": summary.get("n_rejected"),

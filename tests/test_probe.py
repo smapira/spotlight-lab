@@ -51,6 +51,14 @@ def test_coverage_timeout_records_exclusion_reason(members):
     assert reasons == {"ingestion-timeout"}
 
 
+def test_title_keyword_txt_probes_are_labeled_undetermined():
+    cases = {case.id: case for case in probe.build_attribute_cases()}
+    for probe_id in ("attr-05", "attr-06"):
+        assert "値未確認" in cases[probe_id].description
+        assert "未判定" in cases[probe_id].description
+        assert cases[probe_id].expect_kind == "record"
+
+
 def test_run_cases_judges_empty_and_superset(members):
     _table, corpus = members
     cases = [

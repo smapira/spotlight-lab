@@ -25,17 +25,28 @@
 
 ## T1-02 属性可用性 (観測事実)
 
-- 取得できた: `kMDItemFSName` (labinvoice-042)、`kMDItemTextContent`
-  (SpotlightLabProbe)、`kMDItemDisplayName` (同 filename 語)、
-  `kMDItemContentType == "public.plain-text"` (txt 34 件)、
+- 検索結果が得られた: `kMDItemFSName` (labinvoice-042)、
+  `kMDItemTextContent` (SpotlightLabProbe)、`kMDItemDisplayName`
+  (同 filename 語)、`kMDItemContentType == "public.plain-text"` (txt 34 件)、
   `kMDItemKind == "*text*"` (同 34 件)。
-- 取得できなかった: `kMDItemTitle`、`kMDItemKeywords` (0 件)。`mdls` でも
-  当該 .txt に同属性はなく、両者の観測は一致した。
+- `kMDItemTitle` / `kMDItemKeywords` は当時の `.txt` fixture で `mdls` が
+  値を返さず、属性指定 query も 0 件だった。fixture に値があったかを確認
+  できていないため、この結果から属性自体の検索可否は判断できない。
+- 追補 (2026-12-19): RTF/PDF の既知値を含む専用 fixture で再試行したが、
+  新規 root 内の filename・本文 query も indexing poll で 180 秒以内に
+  見つからず、`mdls` は両属性を `(null)` と報告した。Title/Keywords
+  に関するこの試行は未判定。別試行では volume root 直下の RTF fixture で
+  親 worktree で直接実行・再実行した別の volume-root RTF fixture では、
+  `mdls` が既知 Title / Keywords を返し、各属性 query が同 fixture を返した。
+  従って RTF の当該 metadata route では検索を観測した。
+  詳細、成功試行の provenance、専用 root 失敗の証拠は
+  [`results/attribute-reprobe-2026-12-19/`](../attribute-reprobe-2026-12-19/)。
 - 修飾子 `cd` / `c` / `d` / なし のいずれでも `SpotlightLabProbe` は取得できた。
 - 未知・typo 属性は compiler allow-list が実行前に拒否する (単体テストで確認)。
-- allow-list 確定案: FSName / DisplayName / TextContent / ContentType /
-  Kind を有効、Title / Keywords を .txt では無効として記録する。
-  最終確定は G1 レビューで行う。
+- allow-list: `.txt` と専用 root 失敗試行は除外根拠にならない。実験者報告の
+  RTF 陽性試行により、当該 RTF route で両属性の値と属性指定検索を観測した。
+  凍結 v1 に両属性は既に含まれるため変更せず、RTF 以外・他 import route の
+  可否は引き続き未確定として扱う。
 
 ## T1-03 一致意味 (観測事実)
 

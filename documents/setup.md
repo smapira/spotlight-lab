@@ -118,6 +118,43 @@ uv run spotlight-lab probe run --out-dir results/probe-YYYY-MM-DD --repeats 10
   coverage poll の既定 (interval 5s / timeout 180s) は保守的なまま据え置く。
 - 禁止: `mdutil -E` 等の reindex 操作、volume 外への書込み・探索。
 
+### 6.5 T1-02 Title / Keywords 追試 (2026-12-19)
+
+- 専用 fixture root の basename は `attribute-reprobe-2026-12-16`。
+  既存の `corpus` / `benchmark` / sealed は変更せず、`mdutil -s` で indexing
+  enabled を確認した。OS は macOS 26.4.1 (build 25E253) / arm64、filesystem
+  は HFS+、query adapter は `mdfind -onlyin` CLI。
+- RTF info group に固有 Title / Keywords token を書いた fixture と、PDF 1.4
+  形式を意図した Info dictionary (`/Title` / `/Keywords`) に別 token を書いた
+  fixture を Python 標準ライブラリで生成し、通常の `.txt` body-only control
+  も置いた。生成 PDF の stream validity は独立検証していない。
+- 新規ファイル後の filename poll (5 秒間隔 / 180 秒 timeout / 35 attempts)
+  は 0/3 件のまま収束しなかった。全 fixture の `mdls` で Title / Keywords /
+  ContentType / TextContent は `(null)`。各 Title / Keywords query に加え、
+  同じ root の filename / body control query も 0 件だった。既存 corpus の
+  filename と body の既知 query は結果を返した。
+- よって値の Spotlight 上の存在確認ができておらず、Title / Keywords の検索可否は
+  **未判定**。新規 root の query miss を属性不対応の根拠にしない。RTF/PDF
+  container に値を書いたことは Spotlight が値を抽出した証明ではない。
+- 別試行 (親 worktree で直接実行・再実行): volume root 直下に Python 標準ライブラリで RTF
+  info group の Title `T1RootRtfTitleK9Q4` / Keywords `T1RootRtfKeywordM7P2`
+  / body `T1RootRtfBodyZ3X8` を含む fixture を作成。indexing enabled の状態で、
+  5 秒間隔の filename poll は2回目 (約10秒) に hit し、`mdls` は
+  `kMDItemContentType=public.rtf`、両属性の既知値、`kMDItemFSName` を返した
+  (`kMDItemTextContent` は `(null)`)。Title / Keywords / TextContent / FSName の
+  各属性 query は fixture を返した。`mdimport` / reindex なし。
+- この陽性観測は**当該 RTF route に限る**。`mdfind -onlyin` は volume root
+  scope (専用 subdirectory ではない) であり、検索範囲は前の試行より広い。
+  query tokens は固有で、corpus / benchmark / sealed は変更されていない。
+  この試行の実行環境は macOS 26.4.1 (build 25E253) / arm64、HFS+。
+  サブエージェントの初回報告後に fixture を再生成して同じ属性 query を再実行し、
+  結果取得後に fixture を削除した。したがって追報だけでなく、親 worktree で
+  直接取得した観測として記録する。ただし1環境・1形式・1 metadata route の結果であり、
+  他形式や OS 条件への一般化はしない。
+- `mdutil -E`、`mdimport`、再索引を誘発する操作は実施していない。raw 結果・
+  manifest・制約・公開資料の URL は
+  `results/attribute-reprobe-2026-12-19/` に保存。
+
 ## 7. フォールバック benchmark の手順 (T2)
 
 > 実績日: 2026-12-16。TREC Robust04 実体は NIST agreement が必要でこの環境にはないため、決定論的合成の別 campaign (`benchmark-fallback-v1`) で先行する。Robust 置換は別 campaign とし、混ぜない。

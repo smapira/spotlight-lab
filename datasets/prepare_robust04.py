@@ -1,105 +1,213 @@
 #!/usr/bin/env python3
-"""Check the TREC Robust04 acquisition path and record its manifest (T2-01).
+"""Read-only, aggregate-only inventory validation for authorized Robust04 data.
 
-The Robust04 entity (TREC Disks 4/5) requires a NIST agreement and is not
-present in this environment. This script performs only local checks (never
-network access), then writes ``datasets/robust04_manifest.json`` with
-``status: pending-entity``: the successor selection (``disks45/nocr`` /
-``trec-robust-2004`` per ir_datasets, replacing deprecated
-``trec-robust04``), the acquisition procedure including agreement
-requirements, empty hashes, and the Kaseifu-derivation gate note.
+The validator reads corpus metadata and qrels but never writes to either source
+or to the repository. It emits counts and check statuses only; source paths,
+filenames, qrels rows, and identifiers are never included in its output.
 
-When the entity becomes available, the holder re-runs acquisition per the
-recorded procedure and fills the hashes in a *separate* Robust campaign
-(never mixed into the fallback campaign).
+Example:
+    python datasets/prepare_robust04.py \
+        --authorized-root "$ROBUST04_WORKSPACE" \
+        --corpus-root "$ROBUST04_CORPUS" \
+        --qrels-file "$ROBUST04_QRELS"
 
-Usage:
-    uv run python datasets/prepare_robust04.py [--out ...]
-
-Exit 2 while the entity is absent (honest abnormal path); exit 0 only
-when a local copy verifies.
+An inventory verification is not campaign readiness. In particular, this
+validator will report a blocked inventory while the topic-count discrepancy
+remains unresolved.
 """
 
 from __future__ import annotations
 
 import argparse
-import importlib.util
+import hashlib
 import json
-import sys
+import os
 from pathlib import Path
+from typing import Any
 
-REPO_ROOT = Path(__file__).resolve().parents[1]
-
-SUCCESSOR_DATASET = "disks45/nocr/trec-robust-2004"
-DEPRECATED_DATASET = "trec-robust04"
 EXPECTED_DOC_COUNT = 528155
 EXPECTED_TOPIC_COUNT = 250
-
-ACQUISITION_STEPS = [
-    "NIST TREC Disks 4/5 の利用 agreement を取得する (研究利用に限定、再配布不可)。",
-    "配布物 (FBIS/FR94/FT/LATIMES) を実行環境の ~/.ir_datasets 配下に配置する。",
-    "ir_datasets で disks45/nocr/trec-robust-2004 を読み込む "
-    "(deprecated の trec-robust04 ではない)。",
-    "topics 250 件・qrels と Huston & Croft 2014 の 5-fold 定義を確認する。",
-    "Kaseifu pilot (100-input condition A) の導出文書があれば流用し、なければ再導出手順を文書化する (入手はゲート)。",
-    "制限データ本体は repo に置かず、準備スクリプト + manifest (+hash) のみ保存する。",
-]
+EXPECTED_QRELS_SHA256 = (
+    "f8f2c972d3c710d85daa7ead02daf4ffe2bbe3647c9f3904500182f43ddbf4c3"
+)
 
 
-def local_entity_present() -> dict:
-    """Local-only presence check (no network, no download)."""
-    ir_datasets = importlib.util.find_spec("ir_datasets") is not None
-    home = Path.home() / ".ir_datasets"
-    disks = [p for p in (home / "disks45").rglob("*") if p.is_file()] if home.exists() else []
+def _is_within(path: Path, root: Path) -> bool:
+    """Return whether resolved path is root or one of its descendants."""
+    try:
+        path.relative_to(root)
+        return True
+    except ValueError:
+        return False
+
+
+def _count_corpus_documents(corpus_root: Path) -> int:
+    """Count regular .txt files without exposing any entry names."""
+    total = 0
+
+    def raise_walk_error(error: OSError) -> None:
+        raise error
+
+    for directory, subdirs, files in os.walk(
+        corpus_root, followlinks=False, onerror=raise_walk_error
+    ):
+        # Do not traverse symlinked directories, even if os.walk reports them.
+        subdirs[:] = [
+            name for name in subdirs
+            if not (Path(directory) / name).is_symlink()
+        ]
+        for name in files:
+            entry = Path(directory) / name
+            if name.endswith(".txt") and not entry.is_symlink():
+                try:
+                    if entry.is_file():
+                        total += 1
+                except OSError:
+                    # A changing or unreadable source cannot be treated as a
+                    # complete inventory. Signal this through the walk error.
+                    raise
+    return total
+
+
+def _qrels_inventory(qrels_file: Path) -> dict[str, int | str]:
+    """Stream qrels bytes, returning only digest and aggregate counts."""
+    digest = hashlib.sha256()
+    topics: set[bytes] = set()
+    qrels_rows = 0
+    positive_judgments = 0
+    malformed_rows = 0
+    with qrels_file.open("rb") as source:
+        for raw_line in source:
+            digest.update(raw_line)
+            fields = raw_line.split()
+            if not fields:
+                continue
+            if len(fields) != 4:
+                malformed_rows += 1
+                continue
+            try:
+                grade = int(fields[3])
+            except ValueError:
+                malformed_rows += 1
+                continue
+            topics.add(fields[0])
+            qrels_rows += 1
+            if grade > 0:
+                positive_judgments += 1
     return {
-        "ir_datasets_importable": ir_datasets,
-        "local_mirror": str(home),
-        "local_files": len(disks),
-        "present": bool(ir_datasets and disks),
+        "sha256": digest.hexdigest(),
+        "topics": len(topics),
+        "qrels_rows": qrels_rows,
+        "positive_judgments": positive_judgments,
+        "malformed_rows": malformed_rows,
     }
 
 
-def build_manifest(check: dict) -> dict:
-    return {
-        "dataset": "TREC Robust04-derived document-to-document relevance",
-        "successor": SUCCESSOR_DATASET,
-        "deprecated": DEPRECATED_DATASET,
-        "successor_note": ("ir_datasets で trec-robust04 は deprecated 表示。"
-                            "後継 disks45/nocr/trec-robust-2004 を用いる "
-                            "(related-work §6.1)。"),
-        "expected": {"docs": EXPECTED_DOC_COUNT, "topics": EXPECTED_TOPIC_COUNT},
-        "status": ("ready" if check["present"] else "pending-entity"),
-        "corpus_version": None,
-        "qrels_version": None,
-        "split_definition": ("topic 単位・事前凍結 (Huston & Croft 2014 の 5-fold を参考に固定)。"
-                              "文書単位ランダム分割は禁止。"),
-        "hashes": {},
-        "acquisition": ACQUISITION_STEPS,
-        "agreement": ("TREC Disks 4/5 は NIST との agreement が必要で著作権物のため"
-                       "研究利用に限定。再配布不可。制限データ本体は repo に置かない。"),
-        "kaseifu_gate": ("Kaseifu 導出文書は未入手。入手 or 再導出の文書化がゲート。"
-                          "それまでは代替 manifest (benchmark-fallback-v1) の別 campaign で先行する。"),
-        "local_check": check,
+def validate_inventory(
+    authorized_root: str | Path,
+    corpus_root: str | Path,
+    qrels_file: str | Path,
+    *,
+    expected_docs: int = EXPECTED_DOC_COUNT,
+    expected_topics: int = EXPECTED_TOPIC_COUNT,
+    expected_qrels_sha256: str = EXPECTED_QRELS_SHA256,
+) -> dict[str, Any]:
+    """Validate sources and return a privacy-safe aggregate-only result.
+
+    The input paths are used only for containment and reading. They are never
+    copied into the result. A successful result means inventory checks passed,
+    not that the Robust04 campaign is ready to score.
+    """
+    result: dict[str, Any] = {
+        "status": "blocked",
+        "campaign": "robust04-derived-v1",
+        "expected": {
+            "documents": expected_docs,
+            "topics": expected_topics,
+            "qrels_sha256": expected_qrels_sha256,
+        },
+        "observed": {
+            "documents": None,
+            "topics": None,
+            "qrels_rows": None,
+            "positive_judgments": None,
+            "malformed_qrels_rows": None,
+            "qrels_sha256": None,
+        },
+        "checks": {
+            "sources_within_authorized_root": False,
+            "document_count_matches": False,
+            "topic_count_matches": False,
+            "qrels_sha256_matches": False,
+            "qrels_rows_well_formed": False,
+        },
+        "blockers": [],
     }
+
+    try:
+        root = Path(authorized_root).resolve(strict=True)
+        corpus = Path(corpus_root).resolve(strict=True)
+        qrels = Path(qrels_file).resolve(strict=True)
+        contained = (
+            root.is_dir()
+            and corpus.is_dir()
+            and qrels.is_file()
+            and _is_within(corpus, root)
+            and _is_within(qrels, root)
+        )
+        result["checks"]["sources_within_authorized_root"] = contained
+        if not contained:
+            result["blockers"].append("source-scope-invalid")
+            return result
+
+        documents = _count_corpus_documents(corpus)
+        qrels_counts = _qrels_inventory(qrels)
+    except (OSError, RuntimeError, ValueError):
+        # Avoid exception text: OS errors can disclose private source paths.
+        result["blockers"].append("source-unavailable-or-unreadable")
+        return result
+
+    result["observed"].update({
+        "documents": documents,
+        "topics": qrels_counts["topics"],
+        "qrels_rows": qrels_counts["qrels_rows"],
+        "positive_judgments": qrels_counts["positive_judgments"],
+        "malformed_qrels_rows": qrels_counts["malformed_rows"],
+        "qrels_sha256": qrels_counts["sha256"],
+    })
+    result["checks"].update({
+        "document_count_matches": documents == expected_docs,
+        "topic_count_matches": qrels_counts["topics"] == expected_topics,
+        "qrels_sha256_matches": qrels_counts["sha256"] == expected_qrels_sha256,
+        "qrels_rows_well_formed": qrels_counts["malformed_rows"] == 0,
+    })
+    result["blockers"] = [
+        name for name, passed in (
+            ("document-count-mismatch", result["checks"]["document_count_matches"]),
+            ("topic-count-mismatch", result["checks"]["topic_count_matches"]),
+            ("qrels-sha256-mismatch", result["checks"]["qrels_sha256_matches"]),
+            ("malformed-qrels-rows", result["checks"]["qrels_rows_well_formed"]),
+        )
+        if not passed
+    ]
+    if not result["blockers"]:
+        result["status"] = "inventory-verified"
+    return result
 
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--out", default=str(REPO_ROOT / "datasets"
-                                              / "robust04_manifest.json"))
+    parser.add_argument("--authorized-root", required=True)
+    parser.add_argument("--corpus-root", required=True)
+    parser.add_argument("--qrels-file", required=True)
     args = parser.parse_args(argv)
-    check = local_entity_present()
-    manifest = build_manifest(check)
-    Path(args.out).write_text(
-        json.dumps(manifest, indent=2, ensure_ascii=False) + "\n",
-        encoding="utf-8")
-    print(json.dumps({"status": manifest["status"], "out": args.out,
-                      "local_check": check}, indent=2, ensure_ascii=False))
-    if not check["present"]:
-        print("Robust04 実体は不在。agreement 取得後に手順通り入手すること。"
-              "それまでは代替 campaign (benchmark-fallback-v1) を用いる。")
-        return 2
-    return 0
+    result = validate_inventory(
+        args.authorized_root,
+        args.corpus_root,
+        args.qrels_file,
+    )
+    print(json.dumps(result, sort_keys=True))
+    return 0 if result["status"] == "inventory-verified" else 2
 
 
 if __name__ == "__main__":

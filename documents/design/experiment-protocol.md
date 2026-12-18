@@ -58,7 +58,7 @@
 
 | Probe | 操作 (独立) | 観測 (従属) | 合格条件の例 |
 |---|---|---|---|
-| 属性可用性 | filename/title/keywords/text/content-type の有無 | 各属性での取得可否 | coverage = 既知メンバーの取得率 |
+| 属性可用性 | filename/title/keywords/text/content-type の有無 | `mdls` による値の有無と、値を確認した属性の `mdfind` 検索結果を別々に記録 | 値が確認できない fixture は属性検索の「不可」ではなく未判定 |
 | 一致意味 | 完全一致/wildcard/case・diacritic 修飾 | 返却集合 | `*paris*` vs `paris` の差分表 |
 | boolean | AND/OR/括弧 | coverage・件数 | 過度な絞り込み・爆発の検出 |
 | テキスト挙動 | 語頻度・文書長・希少語 | 集合+観測順序 | 頻度効果の有無の記録 (断定なし) |
@@ -66,6 +66,7 @@
 | 索引安定性 | ingestion 待ち・繰返し・(禁止: reindex) | coverage・再現性・latency | coverage 100% 未満では scored 実験に入らない |
 
 - 合成 fixture で期待メンバーを Spotlight と独立に記録し (ground truth の外部保持)、取得前に coverage を確認する。coverage 不足の trial は scored 対象外 (失敗理由を ledger に記録)。
+- 属性検索可否を評価するときは、(1) `mdls` で fixture の対象属性値が確認できたか、(2) その既知値を指定した `mdfind -onlyin` が当該 fixture を返したか、(3) 同一 root で filename/full-text の陽性対照が機能したかを分離記録する。値未確認、または対照が動かない場合は未判定とし、0 件を検索不可の証拠にしない。
 - 順序は観測事実としてのみ扱い、Finder UI 順序との同一視・スコア API の想定を禁止する。
 - 決定 P4: 単一要因 → 小規模交互作用 (factorial) の順に進め、要因を混ぜた最適化に直行しない。
   - 採用理由: README §6 の A→A′ の教訓 (単離→組合せ)。交互作用の halo を避ける。

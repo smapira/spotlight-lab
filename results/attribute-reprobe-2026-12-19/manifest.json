@@ -1,0 +1,284 @@
+{
+  "experiment": "T1-02 attribute follow-up",
+  "run_date": "2026-12-19",
+  "os": {
+    "product": "macOS",
+    "version": "26.4.1",
+    "build": "25E253",
+    "architecture": "arm64"
+  },
+  "research_volume": {
+    "volume_label": "SpotlightLab",
+    "filesystem": "HFS+",
+    "indexing_status_observed": "enabled",
+    "fixture_root_basename": "attribute-reprobe-2026-12-16",
+    "existing_corpus_or_benchmark_modified": false,
+    "sealed_data_accessed": false
+  },
+  "query_adapter": {
+    "name": "mdfind -onlyin CLI",
+    "attribute_inspection": "mdls",
+    "query_timeout_s": 30,
+    "scope": "dedicated fixture root only"
+  },
+  "indexing_poll": {
+    "method": "poll scoped kMDItemFSName searches after new-file creation",
+    "interval_s": 5,
+    "timeout_s": 180,
+    "attempts": 35,
+    "elapsed_s": 180.01,
+    "all_fixtures_visible_by_filename": false,
+    "visible_fixture_count": 0
+  },
+  "metadata_creation_methods": [
+    {
+      "format": "RTF",
+      "fixture": "rtf-metadata-positive.rtf",
+      "method": "Python standard-library file generation; RTF info group contains title T1ReprobeRtfTitleK9Q4 and keywords T1ReprobeRtfKeywordM7P2.",
+      "container_values_written_by_generator": true,
+      "Spotlight_value_confirmed_by_mdls": false
+    },
+    {
+      "format": "PDF 1.4-style (validity unverified)",
+      "fixture": "pdf-metadata-positive.pdf",
+      "method": "Python standard-library generation; PDF-style document Info dictionary contains /Title T1ReprobePdfTitleC5V2 and /Keywords T1ReprobePdfKeywordH8W3.",
+      "container_values_written_by_generator": true,
+      "Spotlight_value_confirmed_by_mdls": false
+    },
+    {
+      "format": "plain text",
+      "fixture": "plain-text-control.txt",
+      "method": "Python standard-library UTF-8 text generation; ordinary body-only comparison, no title or keywords metadata written.",
+      "container_values_written_by_generator": false,
+      "Spotlight_value_confirmed_by_mdls": false
+    }
+  ],
+  "observations": {
+    "mdls": {
+      "all_fixtures": {
+        "kMDItemFSName": "returned each fixture filename",
+        "kMDItemContentType": "(null)",
+        "kMDItemTextContent": "(null)",
+        "kMDItemTitle": "(null)",
+        "kMDItemKeywords": "(null)"
+      },
+      "interpretation": "The title and keywords values were not observable through mdls for any fixture; this does not establish whether Spotlight would search values that it has not exposed."
+    },
+    "mdfind": {
+      "title_attribute_queries": "zero results for all fixtures",
+      "keywords_attribute_queries": "zero results for all fixtures",
+      "full_text_control_queries": "zero results for all fixtures",
+      "filename_control_queries": "zero results for all fixtures",
+      "return_code": 0,
+      "interpretation": "Because the same scoped root returned no filename or body controls and polling never saw any fixture, all fixture-level search outcomes are invalid for deciding title/keywords searchability."
+    },
+    "adapter_positive_control": {
+      "scope": "pre-existing corpus, queried only to validate the CLI adapter",
+      "filename_query_returned": "attrfn-labinvoice-042.txt",
+      "text_query_returned": "generic-body-01.txt",
+      "interpretation": "The command adapter returned known results in the existing corpus; the new fixture root remained unobservable."
+    }
+  },
+  "fixture_observations": [
+    {
+      "fixture": "rtf-metadata-positive.rtf",
+      "mdls": {
+        "kMDItemFSName": "rtf-metadata-positive.rtf",
+        "kMDItemContentType": "(null)",
+        "kMDItemTextContent": "(null)",
+        "kMDItemTitle": "(null)",
+        "kMDItemKeywords": "(null)"
+      },
+      "queries": [
+        {
+          "purpose": "title attribute",
+          "expression": "kMDItemTitle == \"*T1ReprobeRtfTitleK9Q4*\"cd",
+          "returncode": 0,
+          "matches": []
+        },
+        {
+          "purpose": "keywords attribute",
+          "expression": "kMDItemKeywords == \"*T1ReprobeRtfKeywordM7P2*\"cd",
+          "returncode": 0,
+          "matches": []
+        },
+        {
+          "purpose": "full-text control",
+          "expression": "kMDItemTextContent == \"*T1ReprobeBodyRtfZ3X8*\"cd",
+          "returncode": 0,
+          "matches": []
+        },
+        {
+          "purpose": "filename control",
+          "expression": "kMDItemFSName == \"*rtf-metadata-positive*\"cd",
+          "returncode": 0,
+          "matches": []
+        }
+      ]
+    },
+    {
+      "fixture": "pdf-metadata-positive.pdf",
+      "mdls": {
+        "kMDItemFSName": "pdf-metadata-positive.pdf",
+        "kMDItemContentType": "(null)",
+        "kMDItemTextContent": "(null)",
+        "kMDItemTitle": "(null)",
+        "kMDItemKeywords": "(null)"
+      },
+      "queries": [
+        {
+          "purpose": "title attribute",
+          "expression": "kMDItemTitle == \"*T1ReprobePdfTitleC5V2*\"cd",
+          "returncode": 0,
+          "matches": []
+        },
+        {
+          "purpose": "keywords attribute",
+          "expression": "kMDItemKeywords == \"*T1ReprobePdfKeywordH8W3*\"cd",
+          "returncode": 0,
+          "matches": []
+        },
+        {
+          "purpose": "full-text control",
+          "expression": "kMDItemTextContent == \"*T1ReprobeBodyPdfB6N1*\"cd",
+          "returncode": 0,
+          "matches": []
+        },
+        {
+          "purpose": "filename control",
+          "expression": "kMDItemFSName == \"*pdf-metadata-positive*\"cd",
+          "returncode": 0,
+          "matches": []
+        }
+      ]
+    },
+    {
+      "fixture": "plain-text-control.txt",
+      "mdls": {
+        "kMDItemFSName": "plain-text-control.txt",
+        "kMDItemContentType": "(null)",
+        "kMDItemTextContent": "(null)",
+        "kMDItemTitle": "(null)",
+        "kMDItemKeywords": "(null)"
+      },
+      "queries": [
+        {
+          "purpose": "title absence control (token not stored)",
+          "expression": "kMDItemTitle == \"*T1ReprobePlainTitleN4S7*\"cd",
+          "returncode": 0,
+          "matches": []
+        },
+        {
+          "purpose": "keywords absence control (token not stored)",
+          "expression": "kMDItemKeywords == \"*T1ReprobePlainKeywordJ2L5*\"cd",
+          "returncode": 0,
+          "matches": []
+        },
+        {
+          "purpose": "full-text control",
+          "expression": "kMDItemTextContent == \"*T1ReprobeBodyTxtR2D6*\"cd",
+          "returncode": 0,
+          "matches": []
+        },
+        {
+          "purpose": "filename control",
+          "expression": "kMDItemFSName == \"*plain-text-control*\"cd",
+          "returncode": 0,
+          "matches": []
+        }
+      ]
+    }
+  ],
+  "additional_trials": [
+    {
+      "trial": "reported-root-level-rtf-positive",
+      "run_date": "2026-12-19",
+      "evidence_source": "Directly executed and captured in the parent worktree environment; repeated after the subagent's initial report.",
+      "fixture": "sl-t1-title-keyword-reprobe-20261219.rtf",
+      "fixture_scope": "SpotlightLab volume root (not a dedicated subdirectory)",
+      "metadata_creation": {
+        "format": "RTF",
+        "method": "Python standard-library generation; RTF info group",
+        "title_token": "T1RootRtfTitleK9Q4",
+        "keywords_token": "T1RootRtfKeywordM7P2",
+        "body_token": "T1RootRtfBodyZ3X8"
+      },
+      "query_adapter": "mdfind -onlyin CLI; mdls",
+      "environment": {
+        "os": "macOS 26.4.1",
+        "build": "25E253",
+        "architecture": "arm64",
+        "filesystem": "HFS+",
+        "indexing": "enabled, confirmed with mdutil -s"
+      },
+      "indexing_poll": {
+        "interval_s": 5,
+        "first_hit_attempt": 2,
+        "approx_elapsed_s": 10,
+        "timeout_s": 180,
+        "mdfind_filename_control": "fixture found"
+      },
+      "mdls_reported": {
+        "kMDItemFSName": "sl-t1-title-keyword-reprobe-20261219.rtf",
+        "kMDItemContentType": "public.rtf",
+        "kMDItemTitle": "T1RootRtfTitleK9Q4",
+        "kMDItemKeywords": [
+          "T1RootRtfKeywordM7P2"
+        ],
+        "kMDItemTextContent": "(null)"
+      },
+      "mdfind_reported": [
+        {
+          "purpose": "title attribute",
+          "expression": "kMDItemTitle == \"*T1RootRtfTitleK9Q4*\"cd",
+          "result": "fixture returned"
+        },
+        {
+          "purpose": "keywords attribute",
+          "expression": "kMDItemKeywords == \"*T1RootRtfKeywordM7P2*\"cd",
+          "result": "fixture returned"
+        },
+        {
+          "purpose": "full-text control",
+          "expression": "kMDItemTextContent == \"*T1RootRtfBodyZ3X8*\"cd",
+          "result": "fixture returned"
+        },
+        {
+          "purpose": "filename control",
+          "expression": "kMDItemFSName == \"*sl-t1-title-keyword-reprobe-20261219*\"cd",
+          "result": "fixture returned"
+        }
+      ],
+      "captured_directly": true,
+      "reported_constraints": {
+        "mdimport_used": false,
+        "mdutil_reindex_used": false,
+        "corpus_benchmark_or_sealed_modified": false
+      },
+      "interpretation": "Positive observation for both attributes on this RTF fixture under the reported macOS/indexing conditions. It does not establish behavior for .txt, PDF, other import paths, or all files.",
+      "caveats": [
+        "The query scope was the volume root and therefore broader than the dedicated fixture-root attempt; the test tokens were unique.",
+        "The fixture was recreated and the successful queries were directly rerun after the initial report; it was removed after capture.",
+        "This is one RTF metadata/import route on the recorded machine, not evidence for other formats, metadata creation routes, or OS versions."
+      ]
+    }
+  ],
+  "commands_and_constraints": {
+    "executed": [
+      "mdutil -s <research-volume>",
+      "mdls -name kMDItemFSName -name kMDItemContentType -name kMDItemTextContent -name kMDItemTitle -name kMDItemKeywords <fixture>",
+      "mdfind -onlyin <dedicated-fixture-root> '<attribute> == \"*<known-token>*\"cd'",
+      "mdfind -onlyin /Volumes/SpotlightLab '<attribute> == \"*<unique-token>*\"cd' (volume-root RTF positive trial)"
+    ],
+    "reindex_or_importer_commands_used": [],
+    "existing_corpus_benchmark_or_sealed_modified": false,
+    "global_or_package_changes": false
+  },
+  "caveats": [
+    "The two generators wrote known metadata values into RTF and PDF-style container structures, but no Spotlight-observable value was confirmed. PDF structure/stream validity was not independently checked.",
+    "Trial 1 obtained no successful positive control; the additional volume-root RTF trial did confirm values and attribute matches.",
+    "All attribute, full-text, and filename mdfind outcomes under the new root are uninformative about searchability because filename polling did not converge.",
+    "No Finder metadata xattr or additional importer route was tested; the root-level indexing failure prevented a usable searchability comparison, and no reindexing or importer invocation was allowed."
+  ],
+  "conclusion": "A directly executed and captured volume-root RTF trial observed both kMDItemTitle and kMDItemKeywords values and attribute-specific matches. The prior .txt-only and dedicated-root misses remain invalid for searchability claims. General behavior beyond this RTF/import path remains undetermined."
+}

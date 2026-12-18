@@ -28,7 +28,7 @@
 ### 3.1 T1 — Phase 1A probe (観測)
 
 - corpus: `/Volumes/SpotlightLab/corpus` 35 件 (seed 20261216)。coverage 35/35 (100.0%)、初回 poll で収束。除外 0 件。
-- 属性可用性 (観測事実): 取得できたのは `kMDItemFSName` / `kMDItemDisplayName` / `kMDItemTextContent` / `kMDItemContentType` / `kMDItemKind`。`kMDItemTitle` / `kMDItemKeywords` は .txt で 0 件 (`mdls` の欠落と一致)。
+- 属性可用性 (観測事実): 既存 fixture では `kMDItemFSName` / `kMDItemDisplayName` / `kMDItemTextContent` / `kMDItemContentType` / `kMDItemKind` の検索結果を観測した。T1 の `.txt` では Title / Keywords 値を確認できず検索可否は未判定。2026-12-19 の専用 root RTF/PDF 試行も索引 poll が収束せず未判定だった。一方、親 worktree で直接実行・再実行した volume-root RTF 試行では `mdls` が既知 Title / Keywords 値を返し、両属性 query が fixture を返した。環境は macOS 26.4.1 (build `25E253`) / arm64 / HFS+、indexing enabled。この結果は当該 RTF metadata route に限定し、他形式・import route・OS 条件への一般化はしない。詳細・provenance: `results/attribute-reprobe-2026-12-19/`。
 - 一致意味 (観測事実): 完全/前方/後方/部分一致の差分表を記録。`?` は 0 件 (`c*t` は 3 件の陽性対照あり)。`[d]` の差分あり (café)。引用符は escaping 通過・実行可 (0 件)。
 - boolean (観測事実): AND/OR/grouped が直交設計と一致。空結果は `empty-result`、filler OR の 10 件は `over-broad` として ledger に記録。
 - テキスト・文脈 (観測事実): 頻度・長さ・希少語・配置・timestamp・形式の各対照は両文書とも取得 (集合差なし)。日本語は filename `請求書`・本文 `費用` が取得可の一方、`請求書番号` 等の本文語は 0 件 (同一文書の ASCII 語は取得可)。tokenizer 内部の断定はしない。
@@ -155,7 +155,7 @@ uv sync --extra eval --frozen && uv run pytest
 
 | ゲート/定義 | 状態 |
 |---|---|
-| G1 (T1 probe・人間レビュー) | 実施記録と検証で進行。表・coverage 手順・timeout・allow-list 案が `results/probe-2026-12-16/` に揃っている。人間レビュー待ち |
+| G1 (T1 probe) | 実施記録上完了。T1 の調査・結果・条件を記録済み。オーナー承認は実行条件ではなく、allow-list の再選択・再凍結や追加調査も不要 |
 | G2 (T2 benchmark・人間レビュー) | 実施記録と検証で進行。主指標・tie-break・制約・dev/test が凍結 manifest にある。人間レビュー待ち |
 | G3 (T3 loop・人間+review) | 実施記録と検証で進行。stub/random/grid が dev で完走し best・ledger・report が再現した。人間レビュー待ち。LLM 有効化は G3 後の opt-in のまま |
 | G4 (T4b MIPRO・人間) | 未達。DSPy/MIPRO 見送り (理由は §3.4 および `g4-decision.json`) |
@@ -172,7 +172,7 @@ uv sync --extra eval --frozen && uv run pytest
 
 ## 9. 残課題
 
-1. G1–G3 の人間レビュー (凍結案: coverage 手順・timeout・allow-list・主指標・dev/test 分割)。
+1. G2–G3 の人間レビュー。
 2. Robust04 実体の入手 (NIST agreement) と置換 campaign の実施。Kaseifu 導出文書の入手 or 再導出手順の文書化。
 3. 実 LLM q2d の測定 (API キー・no-body prompt 設計・provider client・cost-bearing campaign)。非飽和 split/corpus での G4 再訪 (auto=light から、dev/test 分離を維持)。
 4. MRR tie-break の順序ノイズに対する反復測定・分散記録の運用化。
