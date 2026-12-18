@@ -1,0 +1,65 @@
+{
+  "campaign": "robust04-d2d-dev-v1",
+  "date": "2026-12-20",
+  "description": "Privacy-safe non-LLM autonomous optimization on the topic-disjoint Robust04 D2D dev split. Grid, seeded random, and deterministic stub share the frozen strategy space and budgets.",
+  "base_manifest": "datasets/robust04_manifest.json",
+  "baseline_strategy": "strategies/baseline-a.json",
+  "split": "dev",
+  "private_inputs": {
+    "corpus_root_env": "ROBUST04_CORPUS",
+    "members_env": "ROBUST04_D2D_MEMBERS_DEV",
+    "qrels_dev_env": "ROBUST04_D2D_QRELS_DEV",
+    "idf_cache_env": "ROBUST04_IDF_CACHE"
+  },
+  "split_note": "Only the dev qrels and members are passed to the optimizer. Held-out inputs are isolated to the robust04-heldout one-shot command.",
+  "budgets": {
+    "max_trials": 4,
+    "max_wallclock_s": 1800,
+    "max_cost_total": 0.0,
+    "note": "max_trials counts proposals after the baseline anchor; total ledger rows are at most max_trials+1. Wallclock is a soft limit checked before each proposal and after each completed proposal. Same budget for grid, random, and stub."
+  },
+  "max_search_workers": 4,
+  "max_search_paths": 101,
+  "idf_cache_note": "Reuse one --idf-cache file outside the repository and corpus across dev proposer runs and the held-out scorer. It contains restricted token-level IDF values and is written owner-only; never commit or print it. Held-out loads this dev cache only and never rebuilds IDF from held-out labels.",
+  "search_result_note": "Return at most k+1 unique scoped paths per query in observed order, preserving the exact top-k after self-exclusion.",
+  "output_note": "Use a fresh, distinct --out-dir for each proposer. Privacy-safe output directories are not shared between proposers.",
+  "search_space": {
+    "source": [
+      [
+        "filename",
+        "body"
+      ]
+    ],
+    "extractor": [
+      "tokens",
+      "tfidf"
+    ],
+    "max_terms": [
+      3,
+      5
+    ],
+    "fields": [
+      [
+        "kMDItemFSName",
+        "kMDItemTextContent"
+      ]
+    ],
+    "operator": [
+      "OR"
+    ],
+    "max_queries": [
+      1
+    ],
+    "_note": "4 combinations: filename-plus-body source crossed with tokens/tfidf and max_terms 3/5. max_queries is fixed to one."
+  },
+  "selection": "Dev Hit@100 improvement subject to constraints; tie-break by MRR@100 then lower mean latency. Rejections and duplicate proposals are recorded.",
+  "proposer": "stub",
+  "proposer_note": "Run only grid, seeded random, and deterministic stub. No LLM, remote provider, external API, or TPE is used.",
+  "seed": 20261220,
+  "diagnostics": {
+    "top_k": 2,
+    "max_chars": 2000,
+    "hypothesis_chars": 200
+  },
+  "gate": "Robust04 D2D dev optimization; held-out inputs remain inaccessible until the separately authorized one-shot scorer."
+}

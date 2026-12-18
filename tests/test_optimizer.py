@@ -2,6 +2,8 @@
 
 import json
 import re
+import threading
+import time
 from pathlib import Path
 
 import pytest
@@ -78,17 +80,30 @@ def _fake_search_factory(root, files):
     return fake
 
 
-def _run(tmp_path, proposer="stub", max_trials=4, **over):
+def _run(
+    tmp_path,
+    proposer="stub",
+    max_trials=4,
+    wallclock_s=600,
+    run_kwargs=None,
+    **over,
+):
     privacy_safe_outputs = over.pop("privacy_safe_outputs", False)
+    manifest_overrides = over.pop("manifest_overrides", {})
     spec = _spec()
     root = tmp_path / "bench"
     benchmark.write_corpus(root, spec["files"])
     members = benchmark.build_members(benchmark.BENCHMARK_SEED, spec["files"], spec["order"], spec["topics"])
     qrels = benchmark.build_qrels(spec["topics"], {"dev": benchmark.DEV_TOPICS, "test": benchmark.TEST_TOPICS})
     manifest = _manifest(members, qrels)
+    manifest.update(manifest_overrides)
     texts = {rel: body for rel, body in spec["files"].items()}
     cfg = _opt_config(**over)
-    cfg["budgets"] = dict(cfg["budgets"], max_trials=max_trials)
+    cfg["budgets"] = dict(
+        cfg["budgets"],
+        max_trials=max_trials,
+        max_wallclock_s=wallclock_s,
+    )
     out = tmp_path / f"out-{proposer}"
     summary = optimizer.run_campaign(
         optimize_config=cfg, base_manifest=manifest, dev_qrels=qrels["dev"],
@@ -96,7 +111,8 @@ def _run(tmp_path, proposer="stub", max_trials=4, **over):
         qrels_sha256=benchmark.qrels_hash(qrels["dev"]), coverage=1.0, os_build="test-build",
         out_dir=out, search_fn=_fake_search_factory(root, spec["files"]),
         baseline_strategy=BASELINE, proposer_name=proposer, seed=20261216,
-        use_ir_measures=False, privacy_safe_outputs=privacy_safe_outputs)
+        use_ir_measures=False, privacy_safe_outputs=privacy_safe_outputs,
+        **(run_kwargs or {}))
     return summary, out
 
 
@@ -211,7 +227,14 @@ def test_selection_is_deterministic_hit_then_mrr(tmp_path):
 
 def test_privacy_safe_optimizer_persists_aggregates_only(tmp_path):
     summary, out = _run(tmp_path, proposer="grid", max_trials=2,
-                        privacy_safe_outputs=True)
+                        privacy_safe_outputs=True,
+                        base_manifest="/Users/example/private/manifest.json",
+                        base_corpus_root="/Volumes/private/corpus",
+                        members="/private/member-ids.json",
+                        qrels_dev="/private/qrels.json",
+                        manifest_overrides={
+                            "adapter": "mdfind -onlyin /Users/example/private/corpus",
+                        })
     assert summary["n_trials"] == 3
     rows = ledger.load_ledger(out / "ledger.jsonl")
     assert rows
@@ -227,6 +250,61 @@ def test_privacy_safe_optimizer_persists_aggregates_only(tmp_path):
     assert "FB-EN-" not in artifact_text
     assert "bmk-en-01-harbor-invoice-src.txt" not in artifact_text
     assert "harbor" not in artifact_text
+    assert "/Users/example" not in artifact_text
+    assert "/Volumes/private" not in artifact_text
+    assert "/private/" not in artifact_text
+    best = json.loads((out / "best.json").read_text(encoding="utf-8"))
+    assert best["corpus_snapshot"]
+    assert len(best["qrels_sha256"]) == 16
+    frozen = json.loads((out / "manifest.json").read_text(encoding="utf-8"))
+    assert frozen["search_space_size"] == 32
+    assert frozen["optimize_config"]["search_space_size"] == 32
+    assert "search_space" not in frozen["optimize_config"]
+
+
+def test_privacy_safe_report_counts_space_without_emitting_dimensions():
+    terms = (
+        "private-source-alpha",
+        "private-source-beta",
+        "private-extractor-one",
+        "private-extractor-two",
+    )
+    original = _opt_config(search_space={
+        "source": [["private-source-alpha"], ["private-source-beta"]],
+        "extractor": ["private-extractor-one", "private-extractor-two"],
+    })
+    safe = optimizer._safe_optimize_config(original)
+
+    report = optimizer.build_report(
+        {"campaign": "synthetic", "proposer": "stub"},
+        safe,
+        {},
+        "synthetic-os",
+        "synthetic-snapshot",
+        1.0,
+        privacy_safe_outputs=True,
+    )
+
+    assert safe["search_space_size"] == 4
+    assert "search_space" not in safe
+    assert "- search_space size: 4 combos" in report
+    assert all(term not in report and term not in json.dumps(safe)
+               for term in terms)
+
+
+def test_privacy_safe_ledger_latency_remains_available_for_selection():
+    row = {
+        "metrics": {"aggregate": {"Hit@100": 0.5, "MRR@100": 0.2}},
+        "latency_s": {"mean": 0.03, "p50": 0.02, "p95": 0.07},
+    }
+    restored = optimizer._metrics_from_ledger_row(row)
+    assert restored["latency_s"]["mean"] == 0.03
+    faster = {
+        "aggregate": {"Hit@100": 0.5, "MRR@100": 0.2},
+        "latency_s": {"mean": 0.01, "p50": 0.01, "p95": 0.02},
+    }
+    assert benchmark.evaluator.compare_for_selection(
+        faster, restored, 100) > 0
 
 
 def test_privacy_safe_entry_redacts_invalid_candidate_payloads():
@@ -254,3 +332,69 @@ def test_privacy_safe_entry_redacts_invalid_candidate_payloads():
     assert "restricted" not in json.dumps(safe).lower()
     assert safe["queries"] == {}
     assert safe["outputs_ref"] == {}
+
+
+def test_wallclock_budget_stops_before_next_proposal(tmp_path):
+    summary, _out = _run(
+        tmp_path=tmp_path,
+        proposer="stub",
+        max_trials=2,
+        wallclock_s=1,
+        run_kwargs={"clock": lambda: 0.0, "idf": {}, "initial_elapsed_s": 1.1},
+    )
+    assert summary["n_trials"] == 1  # required baseline anchor only
+    assert summary["stop_reason"].startswith("wallclock")
+    assert summary["budget_consumption"]["wallclock_s"] >= 1.1
+
+
+def test_parallel_topic_search_is_bounded_and_deterministic(tmp_path):
+    spec = _spec()
+    root = tmp_path / "bench"
+    benchmark.write_corpus(root, spec["files"])
+    qrels = benchmark.build_qrels(
+        spec["topics"], {"dev": benchmark.DEV_TOPICS}
+    )["dev"]
+    search = _fake_search_factory(root, spec["files"])
+    active = 0
+    peak_active = 0
+    lock = threading.Lock()
+
+    def tracked_search(root_arg, query):
+        nonlocal active, peak_active
+        with lock:
+            active += 1
+            peak_active = max(peak_active, active)
+        try:
+            time.sleep(0.01)
+            return search(root_arg, query)
+        finally:
+            with lock:
+                active -= 1
+
+    serial = optimizer._execute_strategy(
+        BASELINE,
+        dev_qrels=qrels,
+        corpus_texts=dict(spec["files"]),
+        corpus_root=root,
+        search_fn=tracked_search,
+        k=100,
+        idf={},
+        max_search_workers=1,
+    )
+    serial_peak = peak_active
+    peak_active = 0
+    parallel = optimizer._execute_strategy(
+        BASELINE,
+        dev_qrels=qrels,
+        corpus_texts=dict(spec["files"]),
+        corpus_root=root,
+        search_fn=tracked_search,
+        k=100,
+        idf={},
+        max_search_workers=4,
+    )
+
+    assert serial_peak == 1
+    assert 1 < peak_active <= 4
+    for index in (0, 1, 3, 4, 5):
+        assert parallel[index] == serial[index]

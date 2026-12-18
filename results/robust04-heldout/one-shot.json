@@ -1,0 +1,78 @@
+{
+  "counts": {
+    "coverage_found": 20,
+    "coverage_total": 20,
+    "members": 20,
+    "topics": 20
+  },
+  "coverage": 1.0,
+  "hashes": {
+    "baseline_strategy_sha256": "1ac6283b1b5179b1",
+    "candidate_strategy_sha256": "c92eaa140905bc25",
+    "corpus_snapshot": "b903a62612afaa46",
+    "members_sha256": "78003dca988487981d7bede5b7606422d1a63e741cc3ce26596d2fdf67e5e2b1",
+    "qrels_sha256": "b0756dca1a93b2fad252e3ef6ae5210da5202ca70b700d5e2f25d21432a0ac8f"
+  },
+  "idf_source": "dev-global-cache",
+  "max_search_paths": 101,
+  "metrics": {
+    "baseline": {
+      "counts": {
+        "excluded_or_disqualified": 0,
+        "scored": 20,
+        "topics": 20
+      },
+      "latency_s": {
+        "mean": 2.482429989532102,
+        "p50": 1.5097312284633517,
+        "p95": 6.681295847310684
+      },
+      "metric_engine": {
+        "engine": "ir_measures",
+        "version": "0.4.3"
+      },
+      "metrics": {
+        "Hit@1": 0.0,
+        "Hit@10": 0.0,
+        "Hit@100": 0.2,
+        "Judged@100": 0.0025,
+        "MRR@100": 0.0047618377494538485,
+        "Recall@100": 0.0011541415943995437,
+        "nDCG@100": 0.0021186388649455986
+      }
+    },
+    "candidate": {
+      "counts": {
+        "excluded_or_disqualified": 0,
+        "scored": 20,
+        "topics": 20
+      },
+      "latency_s": {
+        "mean": 7.802649920689873,
+        "p50": 7.084084082976915,
+        "p95": 16.075587390572764
+      },
+      "metric_engine": {
+        "engine": "ir_measures",
+        "version": "0.4.3"
+      },
+      "metrics": {
+        "Hit@1": 0.0,
+        "Hit@10": 0.1,
+        "Hit@100": 0.25,
+        "Judged@100": 0.0155,
+        "MRR@100": 0.03601388888888889,
+        "Recall@100": 0.016862257088244664,
+        "nDCG@100": 0.018874235099669213
+      }
+    }
+  },
+  "one_shot": true,
+  "os": {
+    "python": "3.12.13",
+    "release": "25.4.0",
+    "spotlight_lab": "0.1.0",
+    "system": "Darwin",
+    "version": "Darwin Kernel Version 25.4.0: Thu Mar 19 19:32:36 PDT 2026; root:xnu-12377.101.15~1/RELEASE_ARM64_T8103"
+  }
+}

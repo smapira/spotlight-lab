@@ -20,7 +20,10 @@ from __future__ import annotations
 import datetime
 import hashlib
 import json
+import math
+import re
 import time
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from . import compiler as compiler_mod
@@ -29,6 +32,7 @@ from . import ledger as ledger_mod
 from . import proposer as proposer_mod
 
 REQUIRED_BUDGET_KEYS = ("max_trials", "max_wallclock_s", "max_cost_total")
+MAX_SEARCH_WORKERS = 8
 DECISION_FOR_DUPLICATE = ledger_mod.DECISION_DISCARDED
 REASON_ALREADY_TESTED = "already_tested"
 
@@ -74,6 +78,15 @@ def load_campaign_config(path) -> dict:
         raise ValueError("max_wallclock_s must be positive")
     if float(budgets["max_cost_total"]) < 0:
         raise ValueError("max_cost_total must be non-negative")
+    workers = raw.get("max_search_workers", 1)
+    if type(workers) is not int or not 1 <= workers <= MAX_SEARCH_WORKERS:
+        raise ValueError(
+            f"max_search_workers must be an integer from 1 to {MAX_SEARCH_WORKERS}"
+        )
+    max_search_paths = raw.get("max_search_paths")
+    if (max_search_paths is not None
+            and (type(max_search_paths) is not int or max_search_paths <= 0)):
+        raise ValueError("max_search_paths must be a positive integer")
     space = raw["search_space"]
     for dim in ("source", "extractor", "max_terms", "fields", "operator", "max_queries"):
         if dim not in space or not space[dim]:
@@ -125,6 +138,7 @@ def _execute_strategy(
     k: int,
     idf: dict | None = None,
     pseudodoc_provider=None,
+    max_search_workers: int = 1,
 ) -> tuple:
     """Run one strategy over all dev topics.
 
@@ -157,13 +171,19 @@ def _execute_strategy(
     if rewriter in (rewriters_mod.REWRITER_Q2D_DISTILL,
                     rewriters_mod.REWRITER_Q2D_NAIVE) and provider is None:
         provider = rewriters_mod.create_pseudodoc_provider("stub")
+    if type(max_search_workers) is not int or not 1 <= max_search_workers <= MAX_SEARCH_WORKERS:
+        raise ValueError(
+            f"max_search_workers must be an integer from 1 to {MAX_SEARCH_WORKERS}"
+        )
     rankings: dict = {}
     queries: dict = {}
     latencies: dict = {}
     errors: dict = {}
     num_queries: dict = {}
     expansions: dict = {}
-    for topic_id, info in dev_qrels.items():
+
+    def execute_topic(topic_item):
+        topic_id, info = topic_item
         source = info["source"]
         try:
             gen_started = time.monotonic()
@@ -175,13 +195,14 @@ def _execute_strategy(
             pseudo_model = ""
             pseudo_digest = ""
             n_searches = 0
+            search_latency = 0.0
             if rewriter == rewriters_mod.REWRITER_PRF:
                 base_compiled = compiler_mod.compile_strategy(strategy, base_terms)
                 initial_ranking: list = []
                 for query in base_compiled:
                     rels, latency = _search_once(search_fn, root_path, query)
                     n_searches += 1
-                    latencies[topic_id] = latencies.get(topic_id, 0.0) + latency
+                    search_latency += latency
                     for rel in rels:
                         if rel != source and rel not in initial_ranking:
                             initial_ranking.append(rel)
@@ -218,23 +239,17 @@ def _execute_strategy(
             compiled = compiler_mod.compile_strategy(final_strategy, final_terms)
             per_topic_ranking: list = []
             seen: set = set()
-            latency = 0.0
             for query in compiled:
                 rels, step_latency = _search_once(search_fn, root_path, query)
                 n_searches += 1
-                latency += step_latency
+                search_latency += step_latency
                 for rel in rels:
                     if rel not in seen:
                         seen.add(rel)
                         per_topic_ranking.append(rel)
             # Self-exclusion + K truncation follow the frozen fusion rule.
             prepared = evaluator_mod.prepare_ranking(per_topic_ranking, source, k)
-            rankings[topic_id] = prepared["ranking"]
-            queries[topic_id] = compiled
-            latencies[topic_id] = latencies.get(topic_id, 0.0) + latency + gen_s
-            errors[topic_id] = ""
-            num_queries[topic_id] = n_searches
-            expansions[topic_id] = {
+            expansion = {
                 "rewriter": rewriter,
                 "rewriter_params": dict(params),
                 "base_terms": base_terms,
@@ -245,15 +260,51 @@ def _execute_strategy(
                 "pseudo_digest": pseudo_digest,
                 "num_queries": n_searches,
             }
+            return (
+                topic_id,
+                prepared["ranking"],
+                compiled,
+                search_latency + gen_s,
+                "",
+                n_searches,
+                expansion,
+            )
         except Exception as exc:  # defensive: per-topic crash, not campaign crash
             if isinstance(exc, rewriters_mod.LLMUnavailableError):
                 raise
-            rankings[topic_id] = []
-            queries[topic_id] = []
-            latencies[topic_id] = 0.0
-            errors[topic_id] = f"{type(exc).__name__}: {exc}"
-            num_queries[topic_id] = 0
-            expansions[topic_id] = {"rewriter": rewriter, "error": errors[topic_id]}
+            error = f"{type(exc).__name__}: {exc}"
+            return (
+                topic_id,
+                [],
+                [],
+                0.0,
+                error,
+                0,
+                {"rewriter": rewriter, "error": error},
+            )
+
+    topic_items = list(dev_qrels.items())
+    if max_search_workers == 1:
+        topic_results = map(execute_topic, topic_items)
+        for topic_id, ranking, compiled, latency, error, n_queries, expansion in topic_results:
+            rankings[topic_id] = ranking
+            queries[topic_id] = compiled
+            latencies[topic_id] = latency
+            errors[topic_id] = error
+            num_queries[topic_id] = n_queries
+            expansions[topic_id] = expansion
+    else:
+        # executor.map returns in input order, so per-topic artifact ordering is
+        # stable even though independent Spotlight searches run concurrently.
+        with ThreadPoolExecutor(max_workers=max_search_workers) as executor:
+            topic_results = executor.map(execute_topic, topic_items)
+            for topic_id, ranking, compiled, latency, error, n_queries, expansion in topic_results:
+                rankings[topic_id] = ranking
+                queries[topic_id] = compiled
+                latencies[topic_id] = latency
+                errors[topic_id] = error
+                num_queries[topic_id] = n_queries
+                expansions[topic_id] = expansion
     return rankings, queries, latencies, errors, num_queries, expansions
 
 
@@ -321,6 +372,9 @@ def run_campaign(
     clock=None,
     remote_enabled: bool = False,
     privacy_safe_outputs: bool | None = None,
+    idf: dict | None = None,
+    idf_cache_status: str | None = None,
+    initial_elapsed_s: float = 0.0,
 ) -> dict:
     """Run the propose→validate→execute→record→adopt loop to budget exhaustion.
 
@@ -338,6 +392,11 @@ def run_campaign(
 
     if optimize_config.get("split") != "dev":
         raise ValueError("optimizer runs on dev only")
+    max_search_workers = optimize_config.get("max_search_workers", 1)
+    if type(max_search_workers) is not int or not 1 <= max_search_workers <= MAX_SEARCH_WORKERS:
+        raise ValueError(
+            f"max_search_workers must be an integer from 1 to {MAX_SEARCH_WORKERS}"
+        )
     budgets = optimize_config["budgets"]
     max_trials = int(budgets["max_trials"])
     max_wallclock = float(budgets["max_wallclock_s"])
@@ -357,7 +416,10 @@ def run_campaign(
     tried = ledger_mod.already_tested_hashes(rows)
     trial_index = ledger_mod.next_trial_id(rows)
     clock_fn = clock or time.monotonic
-    start = clock_fn()
+    initial_elapsed_s = float(initial_elapsed_s)
+    if not math.isfinite(initial_elapsed_s) or initial_elapsed_s < 0:
+        raise ValueError("initial_elapsed_s must be finite and non-negative")
+    start = clock_fn() - initial_elapsed_s
 
     def record_trial(entry):
         if privacy_safe_outputs:
@@ -367,7 +429,8 @@ def run_campaign(
 
     baseline_norm = compiler_mod.validate_strategy(baseline_strategy)
     baseline_hash = compiler_mod.strategy_hash(baseline_norm)
-    idf = features_mod.build_idf(corpus_texts)
+    if idf is None:
+        idf = features_mod.build_idf(corpus_texts)
 
     # Establish the incumbent: latest accepted row, else the frozen baseline
     # scored once (trial 0) so adoption has a deterministic anchor.
@@ -378,7 +441,7 @@ def run_campaign(
     accepted_row = ledger_mod.best_accepted(rows)
     if accepted_row is not None:
         best_strategy = compiler_mod.validate_strategy(accepted_row["strategy"])
-        best_scored = accepted_row["metrics"]
+        best_scored = _metrics_from_ledger_row(accepted_row)
         best_trial = accepted_row["trial_id"]
         tried.add(accepted_row["strategy_hash"])
 
@@ -402,7 +465,8 @@ def run_campaign(
         rankings, queries, latencies, errors, per_topic_queries, expansions = _execute_strategy(
             baseline_norm, dev_qrels=dev_qrels, corpus_texts=corpus_texts,
             corpus_root=corpus_root, search_fn=search_fn, k=k, idf=idf,
-            pseudodoc_provider=pseudodoc_provider)
+            pseudodoc_provider=pseudodoc_provider,
+            max_search_workers=max_search_workers)
         scored = _score_rankings(
             rankings, latencies, dev_qrels, base_manifest,
             corpus_snapshot=corpus_snapshot, coverage=coverage,
@@ -445,7 +509,9 @@ def run_campaign(
         entry = record_trial(entry)
         rows.append(entry)
         tried.add(baseline_hash)
-        best_strategy, best_scored, best_trial = baseline_norm, entry["metrics"], 0
+        best_strategy, best_scored, best_trial = (
+            baseline_norm, _metrics_from_ledger_row(entry), 0
+        )
         trial_index = 1
 
     while trial_index < max_trials + 1 and not stop_reason:
@@ -513,7 +579,8 @@ def run_campaign(
             rankings, queries, latencies, errors, per_topic_queries, expansions = _execute_strategy(
                 normalized, dev_qrels=dev_qrels, corpus_texts=corpus_texts,
                 corpus_root=corpus_root, search_fn=search_fn, k=k, idf=idf,
-                pseudodoc_provider=pseudodoc_provider)
+                pseudodoc_provider=pseudodoc_provider,
+                max_search_workers=max_search_workers)
             if any(errors.values()):
                 first_err = next(v for v in errors.values() if v)
                 raise RuntimeError(f"adapter-failure: {first_err}")
@@ -624,7 +691,9 @@ def run_campaign(
         cost_total += float(proposal.cost)
         trials_executed_this_run += 1
         if decision == ledger_mod.DECISION_ACCEPTED:
-            best_strategy, best_scored, best_trial = normalized, entry["metrics"], trial_index
+            best_strategy, best_scored, best_trial = (
+                normalized, _metrics_from_ledger_row(entry), trial_index
+            )
         trial_index += 1
         # Post-trial budget freeze check.
         if trial_index > max_trials:
@@ -654,14 +723,18 @@ def run_campaign(
             "cost_total": cost_total,
             "cost_budget": max_cost,
         },
+        "idf_cache": idf_cache_status,
         "best_trial": best_trial,
+        "max_search_workers": max_search_workers,
+        "max_search_paths": base_manifest.get("max_search_paths"),
         "best_strategy": best_strategy,
         "best_strategy_hash": compiler_mod.strategy_hash(best_strategy),
         "best_metrics": best_scored,
         "metric_engine": (best_scored or {}).get("metric_engine", {}) if isinstance(best_scored, dict) else {},
     }
     _write_freeze_files(out_path, optimize_config, base_manifest, summary_out, os_build,
-                        corpus_snapshot, qrels_sha256, coverage)
+                        corpus_snapshot, qrels_sha256, coverage,
+                        privacy_safe_outputs=privacy_safe_outputs)
     # T4-01: campaigns whose space carries the ``rewriter`` dim are contrast
     # experiments — freeze the arm comparison table alongside the ledger.
     if ("rewriter" in (optimize_config.get("search_space") or {})
@@ -734,6 +807,18 @@ def _privacy_safe_ledger_entry(entry: dict) -> dict:
     }
 
 
+def _metrics_from_ledger_row(row: dict) -> dict:
+    """Restore aggregate latency kept beside metrics in privacy-safe rows."""
+    metrics = dict(row.get("metrics") or {})
+    latency = row.get("latency_s")
+    if isinstance(latency, dict):
+        metrics["latency_s"] = {
+            key: latency[key] for key in ("mean", "p50", "p95")
+            if key in latency
+        }
+    return metrics
+
+
 def _discard_entry(trial_id, parent, budgets, os_build, coverage, base_manifest,
                    corpus_snapshot, dev_qrels, qrels_sha256, *, hypothesis,
                    reason, model, model_version, prompt_hash, tokens, cost,
@@ -779,27 +864,96 @@ def _discard_entry(trial_id, parent, budgets, os_build, coverage, base_manifest,
     }
 
 
+def _safe_optimize_config(config: dict) -> dict:
+    """Project configuration to approved fields for private-corpus artifacts."""
+    budgets = {
+        key: value for key, value in (config.get("budgets") or {}).items()
+        if isinstance(value, (int, float, bool))
+    }
+    space = config.get("search_space") or {}
+    digest = hashlib.sha256(
+        json.dumps(space, sort_keys=True, ensure_ascii=False).encode("utf-8")
+    ).hexdigest()
+    safe: dict = {
+        "proposer": config.get("proposer"),
+        "split": "dev",
+        "budgets": budgets,
+        "search_space_size": space_size(space),
+        "search_space_sha256": digest,
+    }
+    campaign = config.get("campaign")
+    if isinstance(campaign, str) and re.fullmatch(
+            r"[A-Za-z0-9][A-Za-z0-9._-]{0,63}", campaign):
+        safe["campaign"] = campaign
+    date = config.get("date")
+    if isinstance(date, str) and re.fullmatch(r"\d{4}-\d{2}-\d{2}", date):
+        safe["date"] = date
+    seed = config.get("seed")
+    if isinstance(seed, int) and not isinstance(seed, bool):
+        safe["seed"] = seed
+    workers = config.get("max_search_workers", 1)
+    if isinstance(workers, int) and not isinstance(workers, bool):
+        safe["max_search_workers"] = workers
+    result_limit = config.get("max_search_paths")
+    if isinstance(result_limit, int) and not isinstance(result_limit, bool):
+        safe["max_search_paths"] = result_limit
+    return safe
+
+
 def _write_freeze_files(out_path: Path, optimize_config: dict, base_manifest: dict,
                         summary: dict, os_build: str, corpus_snapshot: str,
-                        qrels_sha256: str, coverage: float) -> None:
+                        qrels_sha256: str, coverage: float, *,
+                        privacy_safe_outputs: bool = False) -> None:
     from . import evaluator as evaluator_mod
 
+    config_for_output = (
+        _safe_optimize_config(optimize_config)
+        if privacy_safe_outputs else optimize_config
+    )
+    summary_for_output = dict(summary)
+    if privacy_safe_outputs:
+        summary_for_output["campaign"] = config_for_output.get(
+            "campaign", "private-campaign")
+        summary_for_output["proposer"] = config_for_output.get(
+            "proposer", "unknown")
+        summary_for_output["budgets"] = config_for_output.get("budgets", {})
+    manifest_for_report = dict(base_manifest)
+    if privacy_safe_outputs:
+        manifest_for_report = {
+            key: base_manifest[key]
+            for key in ("k", "rel_threshold", "fusion", "unjudged_policy")
+            if key in base_manifest
+        }
+        manifest_for_report["adapter"] = "scoped local adapter"
+
     (out_path / "summary.json").write_text(
-        json.dumps(summary, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+        json.dumps(summary_for_output, indent=2, ensure_ascii=False) + "\n",
+        encoding="utf-8")
+    best_artifact = {
+        "strategy": summary_for_output["best_strategy"],
+        "strategy_hash": summary_for_output["best_strategy_hash"],
+        "trial": summary_for_output["best_trial"],
+        "metrics": summary_for_output["best_metrics"],
+        "campaign": summary_for_output["campaign"],
+        "proposer": summary_for_output["proposer"],
+    }
+    if privacy_safe_outputs:
+        best_artifact.update({
+            "corpus_snapshot": corpus_snapshot,
+            "qrels_sha256": qrels_sha256,
+        })
     (out_path / "best.json").write_text(
-        json.dumps({"strategy": summary["best_strategy"],
-                    "strategy_hash": summary["best_strategy_hash"],
-                    "trial": summary["best_trial"],
-                    "metrics": summary["best_metrics"],
-                    "campaign": summary["campaign"],
-                    "proposer": summary["proposer"]},
-                   indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+        json.dumps(best_artifact, indent=2, ensure_ascii=False) + "\n",
+        encoding="utf-8")
     frozen = {
-        "optimize_campaign": optimize_config.get("campaign"),
-        "date": optimize_config.get("date"),
-        "proposer": summary["proposer"],
-        "optimize_config": optimize_config,
-        "base_manifest": optimize_config.get("base_manifest"),
+        "optimize_campaign": summary_for_output["campaign"],
+        "date": config_for_output.get("date"),
+        "proposer": summary_for_output["proposer"],
+        "optimize_config": config_for_output,
+        "search_space_size": config_for_output.get(
+            "search_space_size",
+            space_size(optimize_config.get("search_space") or {}),
+        ),
         "k": base_manifest.get("k"),
         "rel_threshold": base_manifest.get("rel_threshold"),
         "fusion": base_manifest.get("fusion"),
@@ -808,23 +962,51 @@ def _write_freeze_files(out_path: Path, optimize_config: dict, base_manifest: di
         "qrels_sha256": qrels_sha256,
         "coverage": coverage,
         "os_build": os_build,
-        "metric_engine": summary.get("metric_engine", {}),
-        "stop_reason": summary["stop_reason"],
-        "budget_consumption": summary["budget_consumption"],
-        "note": "dev-only optimization. Sealed test only via benchmark run --split test (not executed here).",
+        "metric_engine": summary_for_output.get("metric_engine", {}),
+        "stop_reason": summary_for_output["stop_reason"],
+        "budget_consumption": summary_for_output["budget_consumption"],
+        "max_search_paths": summary_for_output.get("max_search_paths"),
+        "note": (
+            "dev-only optimization. Held-out evaluation is a separate "
+            "privacy-safe one-shot operation."
+            if privacy_safe_outputs else
+            "dev-only optimization. Sealed test only via benchmark run --split test (not executed here)."
+        ),
     }
+    if not privacy_safe_outputs:
+        frozen["base_manifest"] = optimize_config.get("base_manifest")
+    else:
+        frozen["privacy_safe_outputs"] = True
     (out_path / "manifest.json").write_text(
         json.dumps(frozen, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
     (out_path / "report.md").write_text(
-        build_report(summary, optimize_config, base_manifest, os_build,
-                     corpus_snapshot, coverage) + "\n", encoding="utf-8")
+        build_report(summary_for_output, config_for_output, manifest_for_report, os_build,
+                     corpus_snapshot, coverage,
+                     privacy_safe_outputs=privacy_safe_outputs) + "\n",
+        encoding="utf-8")
 
 
 def build_report(summary: dict, optimize_config: dict, base_manifest: dict,
-                 os_build: str, corpus_snapshot: str, coverage: float) -> str:
+                 os_build: str, corpus_snapshot: str, coverage: float, *,
+                 privacy_safe_outputs: bool = False) -> str:
     k = int(base_manifest.get("k", 100))
+    search_space_size = optimize_config.get("search_space_size")
+    if type(search_space_size) is not int:
+        search_space_size = space_size(optimize_config.get("search_space") or {})
     best_metrics = (summary.get("best_metrics") or {})
     agg = best_metrics.get("aggregate", {}) if isinstance(best_metrics, dict) else {}
+    manifest_reference = (
+        "withheld (private corpus)" if privacy_safe_outputs
+        else str(optimize_config.get("base_manifest"))
+    )
+    limitations = [
+        "- Restricted document IDs, text, and per-input results are omitted.",
+        "- The campaign uses the authorized local corpus and shared Spotlight index.",
+    ] if privacy_safe_outputs else [
+        "- Fallback corpus is 56 docs / 12 topics (synthetic); Hit@100 saturates. "
+        "Robust replacement is a separate campaign.",
+        "- BM25/TF-IDF are external references (different information/index/compute); no parity assumption.",
+    ]
     lines = [
         f"# Optimize report: {summary.get('campaign')} ({summary.get('proposer')})",
         "",
@@ -844,21 +1026,20 @@ def build_report(summary: dict, optimize_config: dict, base_manifest: dict,
         f"- stop_reason: {summary.get('stop_reason')}",
         f"- budgets: `{json.dumps(summary.get('budgets'), ensure_ascii=False)}`",
         f"- consumption: `{json.dumps(summary.get('budget_consumption'), ensure_ascii=False)}`",
-        f"- search_space size: {space_size(optimize_config.get('search_space', {}))} combos (same space, same budget for random/grid/stub contrast)",
+        f"- search_space size: {search_space_size} combos (same space, same budget for random/grid/stub contrast)",
         "",
         "## Reproducibility",
         "",
-        f"- base_manifest: {optimize_config.get('base_manifest')} / k={k} / fusion={base_manifest.get('fusion')} / "
+        f"- base_manifest: {manifest_reference} / k={k} / fusion={base_manifest.get('fusion')} / "
         f"unjudged={base_manifest.get('unjudged_policy')} / metric_engine={json.dumps(summary.get('metric_engine', {}), ensure_ascii=False)}",
         f"- split: dev only (sealed test is a separate command and was not executed here)",
-        f"- adapter: {base_manifest.get('adapter')}",
+        f"- max_search_paths: {summary.get('max_search_paths')}",
+        f"- adapter: {base_manifest.get('adapter') if not privacy_safe_outputs else 'scoped local adapter'}",
         "- ordering note: observed order only; no internal-ranking claims.",
         "",
         "## Limitations",
         "",
-        "- Fallback corpus is 56 docs / 12 topics (synthetic); Hit@100 saturates. "
-        "Robust replacement is a separate campaign.",
-        "- BM25/TF-IDF are external references (different information/index/compute); no parity assumption.",
+        *limitations,
         "",
     ]
     _ = hashlib  # keep import used for future digest extensions

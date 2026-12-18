@@ -157,7 +157,7 @@ uv run spotlight-lab probe run --out-dir results/probe-YYYY-MM-DD --repeats 10
 
 ## 7. フォールバック benchmark の手順 (T2)
 
-> 実績日: 2026-12-16。TREC Robust04 実体は NIST agreement が必要でこの環境にはないため、決定論的合成の別 campaign (`benchmark-fallback-v1`) で先行する。Robust 置換は別 campaign とし、混ぜない。
+> 実績日: 2026-12-16。当時 TREC Robust04 実体は NIST agreement が必要でこの環境になかったため、決定論的合成の別 campaign (`benchmark-fallback-v1`) で先行した。Robust 置換は別 campaign とし、混ぜない。NIST agreement 取得後、2026-12-20 に §10 の Robust04 D2D campaign を実施した。
 
 ### 7.1 評価用 extra の使い方
 
@@ -176,8 +176,11 @@ uv sync --frozen
 ### 7.2 フォールバック campaign の実行手順
 
 ```bash
-# Robust 取得経路の確認 (実体不在のため exit 2 + pending-entity manifest が正常)
-uv run python datasets/prepare_robust04.py
+# Robust04 inventory の読み取り専用検証 (aggregate-only、実体が許可済みの場合)
+uv run python datasets/prepare_robust04.py \
+  --authorized-root "$ROBUST04_AUTHORIZED_ROOT" \
+  --corpus-root "$ROBUST04_CORPUS" \
+  --qrels-file "$ROBUST04_QRELS"
 
 # corpus 生成 (benchmark 専用 root。probe の corpus には触れない)
 uv run spotlight-lab benchmark make-corpus
@@ -242,3 +245,59 @@ uv run pytest tests/test_rewriters.py -q
 - 実測 (2026-12-16、OS build 25E253、coverage 1.0、snapshot `cf39e80d5a306fee`): anchor Hit@100 1.0 / MRR 0.9 → stub-distill 1.0 / 1.0 (採択) / stub-naive 0.0 (AND 過剰限定で全空) / prf 0.875 (feedback drift 1 件、latency 約 3x)。cost 0.0。実 LLM 効果は未測定 (stub 経路のみ)。
 - 注意: T4 manifest の `max_queries_per_topic: 2` は T2 予算の変更ではなく新規 campaign の凍結値 (PRF の feedback+final 2 round 用。全 arm 同一上限)。metric engine は stdlib-fallback で完走し、凍結 ledger の再計算で `ir_measures` 0.4.3 と一致を確認した。
 - 禁止: sealed 実行 (`sealed_runs.jsonl` は 1 のまま)、T2 manifest・evaluator・qrels・corpus の変更、`mdutil -E` 等の reindex、volume 外への書込み・探索。
+
+## 10. Robust04 D2D campaign の実行手順 (non-LLM)
+
+> 実施日: 2026-12-20。owner が NIST agreement を取得済みの既存 host corpus を読み取り専用で使い、seed-42 100-input D2D pilot の 80 dev / 20 held-out split を評価する。LLM・外部 API・TPE は使わない。制限データ本体、ID、本文、qrels 行は repo 外で処理し、公開成果物は aggregate・hash・strategy・metrics のみ。
+
+```bash
+# 前提: owner が用意した読み取り専用の Robust04 入力と、repo 外の private 作業ディレクトリ
+export ROBUST04_AUTHORIZED_ROOT=<authorized robust04 root>
+export ROBUST04_CORPUS=$ROBUST04_AUTHORIZED_ROOT/corpus
+export ROBUST04_QRELS=$ROBUST04_AUTHORIZED_ROOT/datasets/robust04/qrels.robust2004.txt
+export ROBUST04_MANIFESTS=$ROBUST04_AUTHORIZED_ROOT/manifests
+export ROBUST04_PRIVATE_INPUTS=<private scratch dir outside repo and corpus>
+export ROBUST04_IDF_CACHE=<private scratch dir>/robust04-idf-cache.json
+
+# 1. inventory validator (aggregate-only)
+uv run python datasets/prepare_robust04.py \
+  --authorized-root "$ROBUST04_AUTHORIZED_ROOT" \
+  --corpus-root "$ROBUST04_CORPUS" \
+  --qrels-file "$ROBUST04_QRELS"
+
+# 2. private D2D inputs/split を repo 外に生成 (再生成可能な hash 付き)
+uv run python datasets/generate_d2d_pilot.py \
+  --source-manifest "$ROBUST04_MANIFESTS/d2d-seed42-100.json" \
+  --expected-source-sha256 395c0966d624819f360eea8d979f18b4daa5364ae6587bf679603c878473e64b \
+  --qrels-file "$ROBUST04_QRELS" \
+  --corpus-root "$ROBUST04_CORPUS" \
+  --private-output-dir "$ROBUST04_PRIVATE_INPUTS"
+
+export ROBUST04_D2D_MEMBERS_DEV="$ROBUST04_PRIVATE_INPUTS/members_dev.json"
+export ROBUST04_D2D_QRELS_DEV="$ROBUST04_PRIVATE_INPUTS/qrels_dev.json"
+
+# 3. 同一 config・同一予算で3 proposerを逐次実行 (各 fresh out-dir)
+uv run spotlight-lab optimize --config configs/optimize-robust04-dev.json \
+  --proposer grid --out-dir results/robust04-d2d-dev-v1-grid
+uv run spotlight-lab optimize --config configs/optimize-robust04-dev.json \
+  --proposer random --out-dir results/robust04-d2d-dev-v1-random
+uv run spotlight-lab optimize --config configs/optimize-robust04-dev.json \
+  --proposer stub --out-dir results/robust04-d2d-dev-v1-stub
+
+# 4. dev 選択後、held-out を一回だけ評価 (marker により再実行拒否)
+mkdir -p results/robust04-heldout
+uv run spotlight-lab robust04-heldout \
+  --qrels "$ROBUST04_PRIVATE_INPUTS/qrels_test.json" \
+  --members "$ROBUST04_PRIVATE_INPUTS/members_test.json" \
+  --root "$ROBUST04_CORPUS" \
+  --manifest datasets/robust04_manifest.json \
+  --baseline strategies/baseline-a.json \
+  --best results/robust04-d2d-dev-v1-grid/best.json \
+  --idf-cache "$ROBUST04_IDF_CACHE"
+```
+
+- 固定条件: 528,155 文書、249 labeled topics（公式250のうち1は unscorable、非関連扱いしない）、D2D 100-input pilot、80 dev / 20 held-out（seed 20261220、64 topic-connected components）。coverage は各 input の body token + exact filename の scoped positive control で 100/100（batch 20、worker 1）。
+- 最適化条件: 4 戦略（`filename+body` × `tokens`/`tfidf` × `max_terms` 3/5、fields `FSName+TextContent`、OR）、max_trials 4 / max_wallclock_s 1800 / cost 0、baseline は strategy A（空間外の anchor）。検索は `max_search_workers=4`、manifest の `max_search_paths=101`（観測順 top-100 を保つ cap）。global IDF cache は同一 snapshot で一度だけ作成し、dev/held-out で共有する。
+- 実測 (metric engine `ir_measures` 0.4.3): dev baseline Hit@100 0.1。grid best tfidf/3 (`c92eaa140905bc25`) Hit@100 0.4125 / MRR@100 0.04423、stub も同一 hash を選択 (MRR 0.04254)、random best tfidf/5 (`cb086d79d2867073`) 0.35。held-out (20 inputs、1回) baseline Hit@100 0.2 / MRR 0.00476 vs candidate 0.25 / 0.03601。held-out の差は小さく、n=20・低 Judged@100 のため一般化の主張はしない。
+- 成果物: `results/robust04-d2d-dev-v1-{grid,random,stub}/`、`results/robust04-heldout/one-shot.json`、`datasets/robust04_manifest.json`、`configs/optimize-robust04-dev.json`。
+- 禁止: 既存 corpus の変更・コピー、再索引 (`mdutil -E` / `mdimport`)、unscoped `mdfind`、private ID/本文/qrels 行の repo・GitHub・公開 report への出力、held-out の再実行。

@@ -1,0 +1,46 @@
+{
+  "optimize_campaign": "robust04-d2d-dev-v1",
+  "date": "2026-12-20",
+  "proposer": "stub",
+  "optimize_config": {
+    "proposer": "stub",
+    "split": "dev",
+    "budgets": {
+      "max_trials": 4,
+      "max_wallclock_s": 1800,
+      "max_cost_total": 0.0
+    },
+    "search_space_sha256": "591c6d434b065400e11e691fddb6ba0466e21a790a531dc297658baa08a0cac5",
+    "campaign": "robust04-d2d-dev-v1",
+    "date": "2026-12-20",
+    "seed": 20261220,
+    "max_search_workers": 4,
+    "max_search_paths": 101,
+    "search_space_size": 4
+  },
+  "k": 100,
+  "rel_threshold": 1,
+  "fusion": "concat-dedup-first",
+  "unjudged_policy": "report-only",
+  "corpus_snapshot": "b903a62612afaa46",
+  "qrels_sha256": "6cb9ab209899b0e3",
+  "coverage": 1.0,
+  "os_build": "25E253",
+  "metric_engine": {
+    "engine": "ir_measures",
+    "version": "0.4.3"
+  },
+  "stop_reason": "max_trials 4 reached",
+  "budget_consumption": {
+    "trials_used": 5,
+    "trials_budget": 5,
+    "wallclock_s": 808.6893765840214,
+    "wallclock_budget_s": 1800.0,
+    "cost_total": 0.0,
+    "cost_budget": 0.0
+  },
+  "max_search_paths": 101,
+  "note": "dev-only optimization. Held-out evaluation is a separate privacy-safe one-shot operation.",
+  "privacy_safe_outputs": true,
+  "search_space_size": 4
+}

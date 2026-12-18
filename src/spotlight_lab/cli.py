@@ -3,10 +3,13 @@
 from __future__ import annotations
 
 import argparse
+from functools import partial
 import json
+import os
 import platform
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 from . import DEFAULT_VOLUME, __version__
@@ -166,10 +169,10 @@ def build_parser() -> argparse.ArgumentParser:
                      help="Base benchmark manifest (default: from optimize config).")
     opt.add_argument("--root", default=None,
                      help="Benchmark corpus root (default: <volume>/benchmark).")
-    opt.add_argument("--members",
-                     default="datasets/benchmark_fallback_members.json")
-    opt.add_argument("--qrels-dev",
-                     default="datasets/benchmark_fallback_qrels_dev.json")
+    opt.add_argument("--members", default=None,
+                     help="Member table (default: configured private input or fallback).")
+    opt.add_argument("--qrels-dev", default=None,
+                     help="Dev qrels (default: configured private input or fallback).")
     opt.add_argument("--strategy", default="strategies/baseline-a.json",
                      help="Baseline anchor strategy (default: frozen strategy A).")
     opt.add_argument("--proposer",
@@ -178,12 +181,48 @@ def build_parser() -> argparse.ArgumentParser:
                      help="Proposer (default: from optimize config).")
     opt.add_argument("--out-dir", default=None,
                      help="Output dir (default: results/<campaign>-<proposer>).")
+    opt.add_argument(
+        "--idf-cache",
+        default=None,
+        help=(
+            "Optional private global-IDF cache outside the repository and "
+            "corpus; reuse the same cache across proposer runs."
+        ),
+    )
     opt.add_argument("--trials", type=int, default=None,
                      help="Cap optimizer proposals (must be <= config max_trials; budgets can only shrink, never expand).")
     opt.add_argument("--engine", choices=("auto", "ir-measures", "stdlib"),
                      default="auto")
     opt.add_argument("--remote-enabled", action="store_true",
                      help="Allow the remote proposer path (still needs SPOTLIGHT_LAB_LLM_API_KEY; otherwise it degrades to no-cost stub-equivalent).")
+
+    heldout = sub.add_parser(
+        "robust04-heldout",
+        help="Run the frozen Robust04 baseline and candidate once on held-out data.",
+        description=(
+            "Privacy-safe Robust04 one-shot scorer. The aggregate destination "
+            "is fixed; test inputs are never written to the repository."
+        ),
+    )
+    heldout.add_argument("--qrels", required=True,
+                         help="Private held-out qrels file.")
+    heldout.add_argument("--members", required=True,
+                         help="Private held-out member table.")
+    heldout.add_argument("--root", required=True,
+                         help="Authorized corpus root.")
+    heldout.add_argument("--manifest", required=True,
+                         help="Frozen Robust04 campaign manifest.")
+    heldout.add_argument("--baseline", required=True,
+                         help="Frozen baseline strategy JSON.")
+    heldout.add_argument("--best", required=True,
+                         help="Dev-frozen best.json selected for this campaign.")
+    heldout.add_argument(
+        "--idf-cache",
+        default=None,
+        help="The matching dev global-IDF cache (or ROBUST04_IDF_CACHE).",
+    )
+    heldout.add_argument("--engine", choices=("auto", "ir-measures", "stdlib"),
+                         default="auto")
     return parser
 
 
@@ -228,6 +267,8 @@ def run(argv: list[str] | None = None) -> int:
         return run_benchmark(args)
     if args.command == "optimize":
         return run_optimize(args)
+    if args.command == "robust04-heldout":
+        return run_robust04_heldout(args)
     raise AssertionError(f"unhandled command: {args.command}")  # pragma: no cover
 
 
@@ -531,6 +572,7 @@ def run_optimize(args) -> int:
     import copy
 
     from . import benchmark as benchmark_mod
+    from . import features as features_mod
     from . import optimizer as optimizer_mod
     from . import probe as probe_mod
 
@@ -544,13 +586,94 @@ def run_optimize(args) -> int:
               "(sealed test is a separate command)")
         return 2
     manifest_path = args.manifest or optimize_config.get("base_manifest")
-    base_manifest = json.loads(Path(manifest_path).read_text(encoding="utf-8"))
-    corpus_root = args.root or base_manifest.get("corpus_root") or default_benchmark_root()
+    try:
+        base_manifest = json.loads(
+            Path(manifest_path).read_text(encoding="utf-8")
+        )
+    except (OSError, UnicodeError, json.JSONDecodeError):
+        print("optimize-refused: campaign manifest could not be read")
+        return 2
     privacy_safe_outputs = (
         base_manifest.get("corpus_version") != benchmark_mod.CORPUS_VERSION)
-    members = json.loads(Path(args.members).read_text(encoding="utf-8"))
-    dev_qrels = json.loads(Path(args.qrels_dev).read_text(encoding="utf-8"))
-    baseline_strategy = json.loads(Path(args.strategy).read_text(encoding="utf-8"))
+    search_result_limit = base_manifest.get("max_search_paths")
+    expected_search_limit = int(base_manifest.get("k", 100)) + 1
+    if (search_result_limit is not None
+            and (type(search_result_limit) is not int
+                 or search_result_limit != expected_search_limit)):
+        print("optimize-refused: search result limit must equal k+1")
+        return 2
+    if privacy_safe_outputs and search_result_limit != expected_search_limit:
+        print("optimize-refused: private campaign requires a k+1 search result limit")
+        return 2
+    if privacy_safe_outputs and (
+            optimize_config.get("max_search_paths")
+            != search_result_limit):
+        print("optimize-refused: config and manifest search result limits differ")
+        return 2
+    manifest_workers = base_manifest.get(
+        "max_search_workers",
+        (base_manifest.get("optimization") or {}).get("max_search_workers"),
+    )
+    if privacy_safe_outputs and (
+            optimize_config.get("max_search_workers") != manifest_workers):
+        print("optimize-refused: config and manifest search worker limits differ")
+        return 2
+    private_inputs = optimize_config.get("private_inputs") or {}
+
+    def configured_input(arg_value, env_key, fallback=None):
+        env_name = private_inputs.get(env_key)
+        return (
+            arg_value
+            or (os.environ.get(env_name) if isinstance(env_name, str) else None)
+            or fallback
+        )
+
+    members_path = configured_input(
+        args.members,
+        "members_env",
+        None if privacy_safe_outputs else "datasets/benchmark_fallback_members.json",
+    )
+    qrels_dev_path = configured_input(
+        args.qrels_dev,
+        "qrels_dev_env",
+        None if privacy_safe_outputs else "datasets/benchmark_fallback_qrels_dev.json",
+    )
+    corpus_root = configured_input(
+        args.root,
+        "corpus_root_env",
+        base_manifest.get("corpus_root")
+        or (None if privacy_safe_outputs else default_benchmark_root()),
+    )
+    if not members_path or not qrels_dev_path or not corpus_root:
+        print("optimize-refused: private corpus, members, and dev qrels inputs "
+              "must be supplied by config environment or explicit options")
+        return 2
+    idf_cache_option = configured_input(args.idf_cache, "idf_cache_env")
+    if privacy_safe_outputs and not idf_cache_option:
+        print("optimize-refused: private campaigns require a shared --idf-cache "
+              "outside the repository and corpus")
+        return 2
+    idf_cache_path = None
+    if idf_cache_option:
+        try:
+            idf_cache_path = features_mod.validate_idf_cache_path(
+                idf_cache_option,
+                repo_root=Path(__file__).resolve().parents[2],
+                corpus_root=corpus_root,
+            )
+        except (OSError, ValueError):
+            print("optimize-refused: IDF cache must be a private file outside "
+                  "the repository and corpus")
+            return 2
+    try:
+        members = json.loads(Path(members_path).read_text(encoding="utf-8"))
+        dev_qrels = json.loads(Path(qrels_dev_path).read_text(encoding="utf-8"))
+        baseline_strategy = json.loads(
+            Path(args.strategy).read_text(encoding="utf-8")
+        )
+    except (OSError, UnicodeError, json.JSONDecodeError):
+        print("optimize-refused: campaign inputs could not be read")
+        return 2
 
     # Frozen qrels guard: dev qrels must match the base manifest hash.
     actual_dev = benchmark_mod.qrels_hash(dev_qrels)
@@ -573,6 +696,7 @@ def run_optimize(args) -> int:
         optimize_config["budgets"]["max_trials"] = int(args.trials)
 
     proposer_name = args.proposer or optimize_config.get("proposer", "stub")
+    optimize_config["proposer"] = proposer_name
     out_dir = args.out_dir or f"results/{optimize_config.get('campaign')}-{proposer_name}"
     out_path = Path(out_dir)
     display_out_dir = out_path.name if privacy_safe_outputs else str(out_path)
@@ -585,7 +709,9 @@ def run_optimize(args) -> int:
     coverage = probe_mod.measure_coverage(
         corpus_root, {"files": members["files"]},
         interval_s=float(base_manifest.get("coverage_interval_s", 5.0)),
-        timeout_s=float(base_manifest.get("coverage_timeout_s", 180.0)))
+        timeout_s=float(base_manifest.get("coverage_timeout_s", 180.0)),
+        max_workers=int(base_manifest.get("coverage_workers", 1)),
+        batch_size=int(base_manifest.get("coverage_batch_size", 1)))
     (out_path).mkdir(parents=True, exist_ok=True)
     coverage_output = dict(coverage)
     if privacy_safe_outputs:
@@ -606,20 +732,43 @@ def run_optimize(args) -> int:
         print(f"snapshot-mismatch: on-disk {snapshot['digest']!r} != "
               f"manifest {base_manifest.get('expected_snapshot')!r}")
         return 2
+    idf = None
+    idf_cache_status = None
+    idf_preparation_s = 0.0
+    if idf_cache_path is not None:
+        idf_started = time.monotonic()
+        try:
+            idf, idf_cache_status = features_mod.load_or_build_idf_cache(
+                idf_cache_path,
+                benchmark_mod.CorpusTextStore(corpus_root),
+                corpus_snapshot=snapshot["digest"],
+                repo_root=Path(__file__).resolve().parents[2],
+                corpus_root=corpus_root,
+            )
+        except (OSError, ValueError):
+            print("optimize-refused: IDF cache is invalid, inaccessible, or "
+                  "not private for this corpus snapshot")
+            return 2
+        idf_preparation_s = time.monotonic() - idf_started
     corpus_texts = benchmark_mod.CorpusTextStore(corpus_root)
     engine = {"auto": None, "ir-measures": True, "stdlib": False}[args.engine]
     from . import spotlight as spotlight_mod
+    search_fn = partial(
+        spotlight_mod.search, max_paths=search_result_limit
+    )
 
     summary = optimizer_mod.run_campaign(
         optimize_config=optimize_config, base_manifest=base_manifest,
         dev_qrels=dev_qrels, corpus_texts=corpus_texts, corpus_root=corpus_root,
         corpus_snapshot=snapshot["digest"], qrels_sha256=actual_dev,
         coverage=float(coverage.get("coverage", 0.0)), os_build=_os_build(),
-        out_dir=out_path, search_fn=spotlight_mod.search,
+        out_dir=out_path, search_fn=search_fn,
         baseline_strategy=baseline_strategy, proposer_name=proposer_name,
         seed=int(optimize_config.get("seed", 20261216)),
         use_ir_measures=engine, remote_enabled=bool(args.remote_enabled),
-        privacy_safe_outputs=privacy_safe_outputs)
+        privacy_safe_outputs=privacy_safe_outputs, idf=idf,
+        idf_cache_status=idf_cache_status,
+        initial_elapsed_s=idf_preparation_s)
     print(json.dumps({
         "campaign": summary.get("campaign"),
         "proposer": summary.get("proposer"),
@@ -634,7 +783,34 @@ def run_optimize(args) -> int:
         "best_hash": summary.get("best_strategy_hash"),
         "best_metrics": (summary.get("best_metrics") or {}).get("aggregate", {}),
         "budget_consumption": summary.get("budget_consumption"),
+        "idf_cache": summary.get("idf_cache"),
+        "max_search_paths": summary.get("max_search_paths"),
     }, indent=2, ensure_ascii=False))
+    return 0
+
+
+def run_robust04_heldout(args) -> int:
+    from . import robust04_heldout as heldout_mod
+
+    idf_cache_path = args.idf_cache or os.environ.get("ROBUST04_IDF_CACHE")
+    if not idf_cache_path:
+        print("robust04-heldout-refused: the dev IDF cache is required")
+        return 2
+    engine = {"auto": None, "ir-measures": True, "stdlib": False}[args.engine]
+    try:
+        result = heldout_mod.run_heldout(
+            qrels_path=args.qrels,
+            members_path=args.members,
+            corpus_root=args.root,
+            manifest_path=args.manifest,
+            baseline_path=args.baseline,
+            best_path=args.best,
+            idf_cache_path=idf_cache_path,
+            use_ir_measures=engine)
+    except heldout_mod.HeldoutRefused as exc:
+        print(f"robust04-heldout-refused: {exc}")
+        return 2
+    print(json.dumps(result, indent=2, ensure_ascii=False))
     return 0
 
 

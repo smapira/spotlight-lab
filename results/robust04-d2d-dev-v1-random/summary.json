@@ -1,0 +1,74 @@
+{
+  "campaign": "robust04-d2d-dev-v1",
+  "proposer": "random",
+  "n_trials": 5,
+  "n_accepted": 2,
+  "n_rejected": 2,
+  "n_discarded": 1,
+  "n_crashed": 0,
+  "stop_reason": "max_trials 4 reached",
+  "budgets": {
+    "max_trials": 4,
+    "max_wallclock_s": 1800,
+    "max_cost_total": 0.0
+  },
+  "budget_consumption": {
+    "trials_used": 5,
+    "trials_budget": 5,
+    "wallclock_s": 821.6616625408642,
+    "wallclock_budget_s": 1800.0,
+    "cost_total": 0.0,
+    "cost_budget": 0.0
+  },
+  "idf_cache": "loaded",
+  "best_trial": 4,
+  "max_search_workers": 4,
+  "max_search_paths": 101,
+  "best_strategy": {
+    "schema_version": 1,
+    "source": [
+      "filename",
+      "body"
+    ],
+    "extractor": "tfidf",
+    "max_terms": 5,
+    "fields": [
+      "kMDItemFSName",
+      "kMDItemTextContent"
+    ],
+    "operator": "OR",
+    "max_queries": 1,
+    "match": "substring",
+    "modifiers": "cd",
+    "rewriter": "none",
+    "rewriter_params": {}
+  },
+  "best_strategy_hash": "cb086d79d2867073",
+  "best_metrics": {
+    "aggregate": {
+      "Hit@1": 0.0125,
+      "Hit@10": 0.075,
+      "Hit@100": 0.35,
+      "Recall@100": 0.00837070881674223,
+      "MRR@100": 0.040180965834124366,
+      "nDCG@100": 0.014103035934036726,
+      "Judged@100": 0.012125
+    },
+    "n_scored": 80,
+    "n_excluded_or_disqualified": 0,
+    "exclusions_by_reason": {},
+    "metric_engine": {
+      "engine": "ir_measures",
+      "version": "0.4.3"
+    },
+    "latency_s": {
+      "mean": 10.406213250136352,
+      "p50": 10.23086158244405,
+      "p95": 14.768916806683409
+    }
+  },
+  "metric_engine": {
+    "engine": "ir_measures",
+    "version": "0.4.3"
+  }
+}

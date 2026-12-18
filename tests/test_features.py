@@ -1,7 +1,10 @@
 """Features (term extraction) tests. Offline."""
 
 import math
+import os
 import tracemalloc
+
+import pytest
 
 from spotlight_lab import benchmark, features
 
@@ -71,3 +74,77 @@ def test_corpus_text_store_reads_on_demand_and_streams_idf(tmp_path):
         "first.txt": "sharedword alpha",
         "second.txt": "sharedword beta",
     })
+
+
+def test_private_idf_cache_builds_once_and_reuses_for_same_snapshot(tmp_path):
+    cache_root = tmp_path / "private-scratch"
+    cache_root.mkdir(mode=0o700)
+    cache_path = cache_root / "robust04-idf.json"
+    repo = tmp_path / "repo"
+    corpus = tmp_path / "corpus"
+    corpus.mkdir()
+    texts = {
+        "first.txt": "sharedword alpha",
+        "second.txt": "sharedword beta",
+    }
+
+    idf_built, status = features.load_or_build_idf_cache(
+        cache_path,
+        texts,
+        corpus_snapshot="snapshot-a",
+        repo_root=repo,
+        corpus_root=corpus,
+    )
+    assert status == "built"
+    if os.name == "posix":
+        assert cache_path.stat().st_mode & 0o777 == 0o600
+
+    class NoReadStore:
+        def iter_texts(self):
+            raise AssertionError("cache hit must not re-scan the corpus")
+
+    idf_loaded, status = features.load_or_build_idf_cache(
+        cache_path,
+        NoReadStore(),
+        corpus_snapshot="snapshot-a",
+        repo_root=repo,
+        corpus_root=corpus,
+    )
+    assert status == "loaded"
+    assert idf_loaded == idf_built
+    assert features.load_idf_cache(
+        cache_path,
+        corpus_snapshot="snapshot-a",
+        repo_root=repo,
+        corpus_root=corpus,
+    ) == idf_built
+    with pytest.raises(ValueError, match="does not match the corpus snapshot"):
+        features.load_or_build_idf_cache(
+            cache_path,
+            NoReadStore(),
+            corpus_snapshot="snapshot-b",
+            repo_root=repo,
+            corpus_root=corpus,
+        )
+    with pytest.raises(ValueError, match="does not match the corpus snapshot"):
+        features.load_idf_cache(
+            cache_path,
+            corpus_snapshot="snapshot-b",
+            repo_root=repo,
+            corpus_root=corpus,
+        )
+
+
+def test_idf_cache_rejects_repository_and_corpus_paths(tmp_path):
+    repo = tmp_path / "repo"
+    corpus = tmp_path / "corpus"
+    repo.mkdir()
+    corpus.mkdir()
+    with pytest.raises(ValueError, match="outside the repository and corpus"):
+        features.validate_idf_cache_path(
+            repo / "cache.json", repo_root=repo, corpus_root=corpus
+        )
+    with pytest.raises(ValueError, match="outside the repository and corpus"):
+        features.validate_idf_cache_path(
+            corpus / "cache.json", repo_root=repo, corpus_root=corpus
+        )

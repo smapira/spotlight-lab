@@ -26,13 +26,18 @@ Standard library only.
 
 from __future__ import annotations
 
+import json
 import math
+import os
 import re
+import stat
+import tempfile
 from pathlib import Path
 
 _ORDER_TOKEN = re.compile(r"[a-z0-9]+|[\u3040-\u30ff\u4e00-\u9fff]+")
 _FILENAME_STOP = frozenset({"bmk", "en", "ja", "src", "rel", "txt"})
 _COVERAGE_TOKEN = re.compile(r"^bmcov\d+$")
+IDF_CACHE_FORMAT_VERSION = 1
 
 
 def _ordered_tokens(text: str) -> list[str]:
@@ -130,6 +135,131 @@ def build_idf(corpus_texts) -> dict:
             df[term] = df.get(term, 0) + 1
     n_docs = n_docs or 1
     return {term: math.log(1.0 + n_docs / count) for term, count in df.items()}
+
+
+def validate_idf_cache_path(
+    cache_path: str | Path,
+    *,
+    repo_root: str | Path,
+    corpus_root: str | Path,
+) -> Path:
+    """Resolve an IDF cache path and reject repository/corpus destinations."""
+    requested = Path(cache_path).expanduser()
+    if requested.is_symlink():
+        raise ValueError("IDF cache path must not be a symlink")
+    path = requested.resolve()
+    repo = Path(repo_root).resolve()
+    corpus = Path(corpus_root).resolve()
+
+    def within(candidate: Path, root: Path) -> bool:
+        try:
+            candidate.relative_to(root)
+            return True
+        except ValueError:
+            return False
+
+    if within(path, repo) or within(path, corpus):
+        raise ValueError("IDF cache must be outside the repository and corpus")
+    return path
+
+
+def load_idf_cache(
+    cache_path: str | Path,
+    *,
+    corpus_snapshot: str,
+    repo_root: str | Path,
+    corpus_root: str | Path,
+) -> dict[str, float]:
+    """Load an existing private IDF cache without ever rebuilding it."""
+    path = validate_idf_cache_path(
+        cache_path, repo_root=repo_root, corpus_root=corpus_root
+    )
+    if not path.exists() or not path.is_file():
+        raise ValueError("IDF cache is unavailable")
+    if os.name == "posix" and stat.S_IMODE(path.stat().st_mode) & 0o077:
+        raise ValueError("IDF cache permissions are not private")
+    try:
+        with path.open("r", encoding="utf-8") as stream:
+            payload = json.load(stream)
+    except (OSError, UnicodeError, json.JSONDecodeError) as error:
+        raise ValueError("IDF cache is unreadable or invalid") from error
+    if (
+        not isinstance(payload, dict)
+        or payload.get("format_version") != IDF_CACHE_FORMAT_VERSION
+        or payload.get("algorithm") != "build_idf-v1"
+        or payload.get("corpus_snapshot") != corpus_snapshot
+    ):
+        raise ValueError("IDF cache does not match the corpus snapshot")
+    idf = payload.get("idf")
+    if (
+        not isinstance(idf, dict)
+        or any(
+            not isinstance(term, str)
+            or isinstance(value, bool)
+            or not isinstance(value, (int, float))
+            or not math.isfinite(value)
+            or value < 0
+            for term, value in idf.items()
+        )
+    ):
+        raise ValueError("IDF cache contents are invalid")
+    return {term: float(value) for term, value in idf.items()}
+
+
+def load_or_build_idf_cache(
+    cache_path: str | Path,
+    corpus_texts,
+    *,
+    corpus_snapshot: str,
+    repo_root: str | Path,
+    corpus_root: str | Path,
+) -> tuple[dict[str, float], str]:
+    """Load or atomically create a private, snapshot-bound global IDF cache.
+
+    IDF terms are derived from private corpus text. The cache is therefore
+    restricted data: it must live outside the repository and corpus and use
+    owner-only file permissions. The returned status is aggregate-only.
+    """
+    path = validate_idf_cache_path(
+        cache_path, repo_root=repo_root, corpus_root=corpus_root
+    )
+    if path.exists():
+        return load_idf_cache(
+            path,
+            corpus_snapshot=corpus_snapshot,
+            repo_root=repo_root,
+            corpus_root=corpus_root,
+        ), "loaded"
+
+    idf = build_idf(corpus_texts)
+    payload = {
+        "format_version": IDF_CACHE_FORMAT_VERSION,
+        "algorithm": "build_idf-v1",
+        "corpus_snapshot": corpus_snapshot,
+        "idf": idf,
+    }
+    parent = path.parent
+    if not parent.is_dir():
+        raise ValueError("IDF cache parent directory must already exist")
+    temporary_path: Path | None = None
+    try:
+        fd, temporary_name = tempfile.mkstemp(
+            prefix=".spotlight-lab-idf-", suffix=".tmp", dir=parent
+        )
+        temporary_path = Path(temporary_name)
+        os.fchmod(fd, 0o600)
+        with os.fdopen(fd, "w", encoding="utf-8") as stream:
+            json.dump(payload, stream, sort_keys=True, ensure_ascii=False)
+            stream.write("\n")
+            stream.flush()
+            os.fsync(stream.fileno())
+        os.replace(temporary_path, path)
+    except OSError as error:
+        raise ValueError("IDF cache could not be written") from error
+    finally:
+        if temporary_path is not None and temporary_path.exists():
+            temporary_path.unlink()
+    return idf, "built"
 
 
 def _tfidf_rank(candidates: list[str], source_counts: dict, idf: dict) -> list[str]:

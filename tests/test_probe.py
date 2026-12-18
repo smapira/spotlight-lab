@@ -6,6 +6,7 @@ Offline: searches go through injected fakes; the real volume is untouched.
 from __future__ import annotations
 
 import json
+import threading
 
 import pytest
 
@@ -49,6 +50,56 @@ def test_coverage_timeout_records_exclusion_reason(members):
     assert result["converged"] is False
     reasons = {f["exclusion_reason"] for f in result["per_file"]}
     assert reasons == {"ingestion-timeout"}
+
+
+def test_coverage_runs_independent_queries_concurrently(tmp_path):
+    from spotlight_lab import compiler
+
+    table = {"files": [
+        {"relpath": "a.txt", "coverage_token": "token-a"},
+        {"relpath": "b.txt", "coverage_token": "token-b"},
+    ]}
+    mapping = {
+        compiler.predicate("kMDItemTextContent", entry["coverage_token"]):
+        [entry["relpath"]]
+        for entry in table["files"]
+    }
+    barrier = threading.Barrier(2)
+
+    def concurrent_search(query):
+        barrier.wait(timeout=1.0)
+        return mapping[query]
+
+    result = probe.measure_coverage(
+        tmp_path, table, interval_s=0.0, timeout_s=2.0, max_workers=2,
+        search_fn=concurrent_search)
+    assert result["coverage"] == 1.0
+    assert result["converged"] is True
+
+
+def test_coverage_batches_filename_and_body_controls_without_cross_hits(tmp_path):
+    table = {"files": [
+        {"relpath": "a.txt", "coverage_token": "token-a"},
+        {"relpath": "b.txt", "coverage_token": "token-b"},
+    ]}
+    observed_queries = []
+
+    def one_batch(query):
+        observed_queries.append(query)
+        return ["a.txt"]
+
+    result = probe.measure_coverage(
+        tmp_path, table, interval_s=0.1, timeout_s=0.01, batch_size=2,
+        search_fn=one_batch)
+    assert result["coverage"] == 0.5
+    assert result["converged"] is False
+    assert len(observed_queries) == 1
+    assert "kMDItemFSName == \"a.txt\"" in observed_queries[0]
+    assert "kMDItemTextContent == \"*token-a*\"" in observed_queries[0]
+    assert "kMDItemFSName == \"b.txt\"" in observed_queries[0]
+    assert "kMDItemTextContent == \"*token-b*\"" in observed_queries[0]
+    assert "&&" in observed_queries[0]
+    assert "||" in observed_queries[0]
 
 
 def test_title_keyword_txt_probes_are_labeled_undetermined():

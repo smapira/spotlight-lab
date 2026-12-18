@@ -1,6 +1,6 @@
 # Spotlight Lab 研究報告 (T5-01): フォールバック campaign の公開報告
 
-> 実施日: 2026-12-16。対象: T1–T4 の全 campaign + T5-02 最終 sealed 評価。
+> 実施日: 2026-12-16（Robust04 D2D campaign は 2026-12-20 追記、§3.6）。対象: T1–T4 の全 campaign + T5-02 最終 sealed 評価 + Robust04 D2D dev/held-out。
 > 日本語で記す。技術識別子・引用は原語のまま。
 > 順序は観測順序としてのみ記録し、Spotlight 内部実装の断定文は含めない (表現規約 lint 済み)。
 > 制限データの再配布は含めない (準備スクリプト + manifest + hash のみ)。
@@ -9,7 +9,7 @@
 
 - macOS Spotlight をブラックボックスとして扱い、供給する情報とクエリ生成の最適化で候補取得性能が変わるかを、凍結 campaign で測定した。
 - フォールバック合成 corpus (56 文書・12 topics) 上では、決定論の凍結戦略 (`filename/tokens/3/FSName+TextContent/AND`、hash `2c5a9f7b6b53f307`) が dev Hit@100 1.0 に到達し、sealed test (4 topics) でも Hit@100 1.0 / MRR@100 1.0 を観測した (T2 固定ベースライン sealed 値 Hit@100 0.5 / MRR@100 0.5 からの paired 差 +0.5。n=4 のため Wilson 95% 区間は重なり、一般化の優越主張はしない)。
-- 同時に、フォールバック合成 corpus の識別力不足と Hit@100 飽和、Robust04 実体未入手、実 LLM 効果未測定、G4 未達 (DSPy/MIPRO 見送り) を含む失敗・限界を記録した。本報告の価値は「小規模合成での決定論改善の再現記録」と「置換 campaign への honest な引継ぎ」にある。
+- 同時に、フォールバック合成 corpus の識別力不足と Hit@100 飽和、実 LLM 効果未測定、G4 未達 (DSPy/MIPRO 見送り) を含む失敗・限界を記録した。2026-12-20 には、owner の NIST agreement 下で既存 host corpus を使う Robust04-derived D2D campaign を non-LLM で実施した（§3.6）。dev では baseline Hit@100 0.1 から 0.4125 へ改善したが、held-out (n=20) では 0.2 から 0.25 へ縮小し、一般化の優越主張はしない。
 - 成果物: 本報告 / 凍結 validated 戦略 (`strategies/validated-fallback-2026-12-16.json`、golden テスト付き) / 互換メモ (`documents/validated-strategy.md`) / 最終評価一式 (`results/final-2026-12-16/`)。
 
 ## 2. 研究課題 (RQ) と回答の所在
@@ -71,6 +71,18 @@
 - 付随観測: dev 再測定では Hit@100 1.0 (一致) / MRR@100 1.0 (T3 時 0.9 から変動。同一 hash・同一 snapshot のため、観測順序の変動と判断する)。latency は AND・2 fields のため baseline-a sealed の約 2x。
 - 記録: `results/final-2026-12-16/` (`dev.json`・`test.json`・`coverage.json`・`meta.json`・`report.md`・`sealed_runs.jsonl`・`final-evaluation.json`)、record manifest `experiments/final-2026-12-16.json`。
 
+### 3.6 Robust04-derived D2D campaign (2026-12-20、non-LLM)
+
+- データ: owner が NIST agreement を取得済みの既存 host corpus を読み取り専用で使用。528,155 文書、authorized qrels は 249 labeled topics（公式 250 topics のうち 1 topic は qrels 不在で unscorable。非関連として補完しない）。qrels SHA-256 は期待値 `f8f2c972d3c710d85daa7ead02daf4ffe2bbe3647c9f3904500182f43ddbf4c3` と一致し、corpus snapshot は `b903a62612afaa46`。seed-42 D2D 100-input pilot（74 topics、9 multi-topic inputs）から、各 source の positive topics に対する全 nonzero qrels judgment の union で関連を再生成し、source 自身を除外した。保存済み `ground_truth_doc_ids` は 83 件でのみ完全一致、17 件は subset だったため正解には使っていない。topic-connected components を保持した seed 20261220 の split は 80 dev / 20 held-out（64 components、topic/input overlap なし）。文書 ID・本文・qrels 行は repo 外の private scratch で処理し、公開成果物には aggregate・hash・strategy・metrics のみを残した。manifest は `datasets/robust04_manifest.json`。
+- coverage: 各 input の body token と exact filename を組にした scoped `mdfind -onlyin` positive control（20 件ずつ OR batch）で 100/100（dev 80/80、held-out 20/20）。共有 host Spotlight index を使用し、再索引・volume 作成・corpus 変更は行っていない。
+- dev optimization: LLM を使わない 4 戦略空間（source `filename+body`、extractor `tokens`/`tfidf`、max_terms 3/5、fields `FSName+TextContent`、operator OR、max_queries 1）を、grid / seeded random / deterministic stub が同一预算（max_trials 4、wallclock 1800s soft limit、cost 0）で実行した。baseline strategy A（`filename/tokens/3/FSName/OR`、hash `1ac6283b1b5179b1`）は全 run で Hit@100 0.1 / MRR@100 0.003244。各 proposer は baseline+4 提案の 5 rows、crashed 0、metric engine は `ir_measures` 0.4.3、検索は 4 workers・観測順の最大 101 unique scoped paths（top-100 維持の cap）。
+  - **grid best** (trial 2): `filename+body/tfidf/3/FSName+TextContent/OR`（hash `c92eaa140905bc25`）、dev Hit@100 0.4125 / MRR@100 0.044234 / Judged@100 0.01803。accepted 2 / rejected 3、wallclock 1140.9s。
+  - **random best** (trial 4): `filename+body/tfidf/5/FSName+TextContent/OR`（hash `cb086d79d2867073`）、dev Hit@100 0.35 / MRR@100 0.040181 / Judged@100 0.012125。accepted 2 / rejected 2 / discarded 1、wallclock 821.7s。
+  - **stub best** (trial 2): tfidf/3（hash `c92eaa140905bc25`）、dev Hit@100 0.4125 / MRR@100 0.042545 / Judged@100 0.017906。accepted 3 / rejected 1 / discarded 1、wallclock 808.7s。
+  - grid と stub は同じ best strategy hash を選択した。同一 hash でも MRR の小差があったため観測順序の変動として扱い、主指標 Hit@100 で grid の結果を代表に採用した。dev の Hit@100 差は +0.3125（baseline 8/80 → candidate 33/80、Wilson 95% 区間 baseline [0.052, 0.185] / candidate [0.311, 0.522]）。
+- held-out one-shot: dev 選択後に `robust04-heldout` で 1 回だけ評価した（20 topics、coverage 1.0、one-shot marker により再実行拒否、dev で作った IDF cache を共有）。baseline Hit@100 0.2（4/20）/ MRR@100 0.004762 / nDCG@100 0.002119 / Judged@100 0.0025。candidate Hit@100 0.25（5/20）/ MRR@100 0.036014 / nDCG@100 0.018874 / Judged@100 0.0155。Hit@100 差は +0.05 で、Wilson 95% 区間は baseline [0.081, 0.416] / candidate [0.112, 0.469] と重なる。
+- 結論: dev では固定 baseline に対する改善を観測したが、held-out では改善幅が大きく縮小し、n=20・低 Judged@100 のため「一般化した」とは言えない。合成 fallback の結果が Robust04 D2D へ一般化した証拠でもない。shared host index、100-input pilot、D2D relevance 導出、1 回の held-out という条件付きの観測として報告する。LLM は未使用。成果物: `results/robust04-d2d-dev-v1-{grid,random,stub}/`、`results/robust04-heldout/one-shot.json`。
+
 ## 4. ベースライン対照表
 
 | 対照 | dev Hit@100 | sealed Hit@100 | 条件差の注意 |
@@ -88,11 +100,19 @@
 
 — は sealed 未実行 (dev-only)。sealed 実行は T2 baseline 記録と T5-02 最終評価の計 2 回のみ。
 
+### Robust04 D2D campaign (separate campaign, 2026-12-20)
+
+| 条件 | dev Hit@100 | held-out Hit@100 | 条件差の注意 |
+|---|---|---|---|
+| baseline strategy A (`1ac6283b1b5179b1`) | 0.1 | 0.2 | 80 dev / 20 held-out inputs。共有 host index |
+| grid/stub best tfidf/3 (`c92eaa140905bc25`) | 0.4125 | 0.25 | held-out は 1 回のみ。n=20、Wilson 区間は重なる |
+| random best tfidf/5 (`cb086d79d2867073`) | 0.35 | — (held-out 未実行) | 同一 space・同一 budget |
+
 ## 5. 失敗事例・限界 (必須記載)
 
 1. フォールバック合成 corpus の識別力不足と Hit@100 飽和: 56 文書・12 topics の小規模合成のため dev Hit@100 が T3 時点で 1.0 に飽和し、LLM 拡張の Hit 超過の見込みを立てられない。識別力は Robust 実体 (別 campaign) に譲る。
-2. Robust04 実体未入手 (NIST agreement) と置換 campaign 未実施: `datasets/robust04_manifest.json` は `pending-entity`。後継 `disks45/nocr` の選択・取得手順のみ記録した。
-3. Kaseifu 導出未入手: 入手 or 再導出の文書化が残課題。README §1 の歴史値は統制比較ではないため転用していない。
+2. Robust04 評価の範囲: NIST agreement は取得済みで、既存 host corpus を使う D2D 100-input pilot の dev/held-out は実施した（§3.6）。ただし全 249 topics・全 eligible 15,940 文書を網羅する評価ではなく、共有 host index・20 held-out inputs・低 Judged@100 という制約があり、一般化の主張はできない。
+3. Kaseifu D2D の適用範囲: 2026-12-20 の Robust04 campaign では既存の Kaseifu D2D 100-input pilot を利用した。全 249 topics・全 eligible 15,940 文書ではなく、別 campaign での拡張・検証が残る。README §1 の歴史値は統制比較ではないため転用していない。
 4. 実 LLM 効果未測定 (stub のみ・API キーなし・remote client 未実装): q2d 系の結果は stub 経路の検証であり、実 LLM 擬似文書が助けになるか・無効か・hallucinate するかは未測定。
 5. G4 未達で DSPy/MIPRO 見送り: 主指標飽和・stub 勝ちの人工物・費用対効果が立たないため導入せず。重い依存も追加しない。
 6. stub の operator 変異なし弱点: principled 順が operator を変えないため AND 系に届かない。
@@ -118,7 +138,7 @@ uv run spotlight-lab probe coverage
 uv run spotlight-lab probe run --out-dir results/probe-YYYY-MM-DD --repeats 10
 
 # 3. T2 benchmark (corpus 生成→coverage→dev 実行→report)
-uv run python datasets/prepare_robust04.py   # 実体不在のため exit 2 + pending-entity manifest が正常
+uv run python datasets/prepare_robust04.py --authorized-root "$ROBUST04_AUTHORIZED_ROOT" --corpus-root "$ROBUST04_CORPUS" --qrels-file "$ROBUST04_QRELS"   # 実体がある環境で aggregate-only 検証 (手順は setup.md §10)
 uv run spotlight-lab benchmark make-corpus
 uv run spotlight-lab benchmark coverage
 uv run spotlight-lab benchmark run --split dev
@@ -150,14 +170,15 @@ uv sync --extra eval --frozen && uv run pytest
 - 凍結 manifest: `experiments/benchmark-fallback-2026-12-16.json` (T2)、`experiments/optimization-t4-2026-12-16.json` (T4)、`experiments/final-2026-12-16.json` (T5-02 record)、`configs/optimize-fallback-dev-2026-12-16.json` / `configs/optimize-t4-dev-2026-12-16.json`。
 - 再現メタ: OS build `25E253`、snapshot `cf39e80d5a306fee`、seed (probe 20261216 / benchmark 20261217 / optimize 20261216)、metric engine `ir_measures` 0.4.3 (stdlib fallback と parity 検証済み)、schema 版 1 (+T4 addendum)。
 - 禁止: `mdutil -E` 等の reindex、volume 外への書込み・探索、probe/benchmark corpus の変更、T2 manifest・evaluator・qrels の変更、制限データ本体の repo 配置。
+- Robust04 D2D campaign の再現手順は `documents/setup.md` §10 に記載（private input は repo 外で生成し、`optimize` 3 proposer → `robust04-heldout` 1回）。
 
 ## 7. ゲート状態と完了の定義 (§11) との対応
 
 | ゲート/定義 | 状態 |
 |---|---|
 | G1 (T1 probe) | 実施記録上完了。T1 の調査・結果・条件を記録済み。オーナー承認は実行条件ではなく、allow-list の再選択・再凍結や追加調査も不要 |
-| G2 (T2 benchmark・人間レビュー) | 実施記録と検証で進行。主指標・tie-break・制約・dev/test が凍結 manifest にある。人間レビュー待ち |
-| G3 (T3 loop・人間+review) | 実施記録と検証で進行。stub/random/grid が dev で完走し best・ledger・report が再現した。人間レビュー待ち。LLM 有効化は G3 後の opt-in のまま |
+| G2 (T2 benchmark) | 実施記録上完了。主指標・tie-break・制約・dev/test は凍結 manifest にあり、追加のオーナー承認は実行条件でない。Robust04 は別計画の G0–G3 を完了 |
+| G3 (T3 loop) | 実施記録上完了。stub/random/grid が dev で完走し best・ledger・report が再現した。追加レビュー待ちではない。LLM 有効化は G3 後の opt-in のまま |
 | G4 (T4b MIPRO・人間) | 未達。DSPy/MIPRO 見送り (理由は §3.4 および `g4-decision.json`) |
 | 全 campaign の ledger・manifest・report が `experiments/`・`results/` に揃い再現手順を辿れる | [x] (T1/T2/T3×3/T4/最終評価。各 `report.md`・`manifest.json`・`ledger.jsonl` あり) |
 | ソースコードがタスク ID と対応づけられ、未実施・スキップ理由 (特に T4b) が記録されている | [x] (T4-02 未実施=G4 未達として記録。本報告 §3.4・§5) |
@@ -165,15 +186,15 @@ uv sync --extra eval --frozen && uv run pytest
 
 ## 8. 横断チェック (X-01–X-03 相当) の結果
 
-- X-01 テスト: core 環境 `uv run pytest` → 142 passed + 3 skipped。eval extra (`uv sync --extra eval --frozen`) → 145 passed (委譲差分 3 件が実行)。T5 追加は golden 3 件 (`tests/test_validated_export.py`)。既存 T0–T4 テストは全て通過 (破壊なし)。
-- X-02 再現性 lint: optimizer ledger 43 行 (T3 39 + T4 4) の必須列・hash・判定を検証通過。probe ledger 87 行は privacy 検査通過 (行 shape は probe 固有)。sealed 実行回数は benchmark dir 1 + final dir 1 = 全体 2 (T3/T4 で新規なし)。主指標は凍結 manifest に固定。内部断定文 lint は全 `report.md`・本報告で検出なし。unjudged は `report-only` 運用であり、一律不適合扱いの混入なし (Judged@K 併記・0.5 未満警告)。
-- X-03 privacy lint: 全 ledger 行の privacy 検査通過 (相対 relpath のみ)。新規 T5 ファイル (`results/final-2026-12-16/*`、export JSON/meta、record manifest) に private 内容・フルパス (home 等)・認証情報の混入なし。manifest 内の `/Volumes/SpotlightLab/benchmark` は T2 manifest と同じ指定 research-volume 根であり private ではない。
+- X-01 テスト: 2026-12-16 時点 core `uv run pytest` → 142 passed + 3 skipped、eval extra → 145 passed。2026-12-20 の Robust04 追加後は core → 194 passed（`tests/test_robust04_heldout.py`・`tests/test_d2d_pilot.py`・`tests/test_optimize_cli.py` 等を含む）。既存 T0–T4 テストは全て通過 (破壊なし)。
+- X-02 再現性 lint: optimizer ledger 43 行 (T3 39 + T4 4) の必須列・hash・判定を検証通過。probe ledger 87 行は privacy 検査通過 (行 shape は probe 固有)。sealed 実行回数は benchmark dir 1 + final dir 1 = 全体 2 (T3/T4 で新規なし)。主指標は凍結 manifest に固定。内部断定文 lint は全 `report.md`・本報告で検出なし。unjudged は `report-only` 運用であり、一律不適合扱いの混入なし (Judged@K 併記・0.5 未満警告)。Robust04 の 3 proposer ledger は各 5 行で privacy 検査通過。
+- X-03 privacy lint: 全 ledger 行の privacy 検査通過 (相対 relpath のみ)。新規 T5 ファイル (`results/final-2026-12-16/*`、export JSON/meta、record manifest) に private 内容・フルパス (home 等)・認証情報の混入なし。Robust04 成果物 (`results/robust04-d2d-dev-v1-*`、`results/robust04-heldout/one-shot.json`、manifest/config) に private document ID・coverage token・private path の混入なし。manifest 内の `/Volumes/SpotlightLab/benchmark` は T2 manifest と同じ指定 research-volume 根であり private ではない。
 - `uv run spotlight-lab doctor` → `ok: true`。`uv.lock` 不変 (`uv sync --frozen` 整合あり、依存追加なし)。
 
 ## 9. 残課題
 
-1. G2–G3 の人間レビュー。
-2. Robust04 実体の入手 (NIST agreement) と置換 campaign の実施。Kaseifu 導出文書の入手 or 再導出手順の文書化。
+1. 計画上の追加オーナー承認は不要。任意の運用レビューは残るが、実装・計測・報告は完了している。
+2. Robust04 D2D campaign は 100-input pilot の範囲で実施済み。全 eligible 15,940 文書・全 249 topics への拡張、Kaseifu 導出範囲の確認は別 campaign の課題として残る。
 3. 実 LLM q2d の測定 (API キー・no-body prompt 設計・provider client・cost-bearing campaign)。非飽和 split/corpus での G4 再訪 (auto=light から、dev/test 分離を維持)。
 4. MRR tie-break の順序ノイズに対する反復測定・分散記録の運用化。
 5. destination recommendation・cognitive load の評価は本研究の範囲外であり、別途設計が必要 (Kaseifu 側の利用条件は `documents/validated-strategy.md` §2–§3)。

@@ -1,12 +1,21 @@
 {
   "campaign": "robust04-derived-v1",
+  "optimize_campaign": "robust04-d2d-dev-v1",
+  "baseline_strategy_hash": "1ac6283b1b5179b1",
   "dataset": "TREC Robust04-derived document-to-document relevance",
   "separate_from": "benchmark-fallback-v1",
-  "status": "blocked-topic-universe",
+  "status": "complete",
   "expected": {
     "documents": 528155,
-    "topics": 250,
+    "topics": 249,
     "qrels_sha256": "f8f2c972d3c710d85daa7ead02daf4ffe2bbe3647c9f3904500182f43ddbf4c3"
+  },
+  "source_topic_policy": {
+    "official_source_topics": 250,
+    "qrels_labeled_topics": 249,
+    "source_topics_missing_qrels": 1,
+    "scoring_universe": "qrels-labeled topics only",
+    "missing_qrels_policy": "exclude as unscorable; do not impute as nonrelevant"
   },
   "verified_inventory": {
     "documents": 528155,
@@ -16,9 +25,186 @@
     "malformed_qrels_rows": 0,
     "qrels_sha256": "f8f2c972d3c710d85daa7ead02daf4ffe2bbe3647c9f3904500182f43ddbf4c3"
   },
-  "blockers": [
-    "Verified qrels contain 249 topics while the project manifest expects 250; resolve the topic universe before scoring."
-  ],
+  "source_derivation": {
+    "source_manifest": "d2d-seed42-100.json",
+    "source_manifest_sha256": "395c0966d624819f360eea8d979f18b4daa5364ae6587bf679603c878473e64b",
+    "sampling_seed": 42,
+    "sampled_inputs": 100,
+    "eligible_document_universe": 15940,
+    "positive_topics_in_sample": 74,
+    "multi_topic_inputs": 9,
+    "scoring_rule": "For each source, union all nonzero qrels judgments across its positive topics, then exclude the source itself.",
+    "stored_ground_truth_comparison": {
+      "inputs_compared": 100,
+      "exact_inputs": 83,
+      "underinclusive_or_missing_inputs": 17,
+      "contradictory_inputs": 0,
+      "stored_pairs": 9976,
+      "qrels_derived_pairs": 16075
+    },
+    "zero_relevant_peer_inputs_excluded": 0
+  },
+  "split_definition": {
+    "method": "Deterministic seed-20261220 topic-connected-component subset-sum nearest 80/20 input split; components remain intact, ties favor larger dev.",
+    "seed": 20261220,
+    "source_inputs": 100,
+    "dev_inputs": 80,
+    "test_inputs": 20,
+    "shared_topic_components": 64,
+    "dev_positive_topics": 59,
+    "test_positive_topics": 15,
+    "topic_overlap": false,
+    "input_overlap": false,
+    "members_dev_sha256": "403190f39b365c4ec991b351eaa95578c93d0a00695b16826eaca245b82d62da",
+    "members_test_sha256": "78003dca988487981d7bede5b7606422d1a63e741cc3ce26596d2fdf67e5e2b1",
+    "qrels_dev_file_sha256": "5aae3c5981e756163fdfdbcfe9ec737ca3d15c1d098e80a40f85d1fdc55c0261",
+    "qrels_test_file_sha256": "b0756dca1a93b2fad252e3ef6ae5210da5202ca70b700d5e2f25d21432a0ac8f"
+  },
+  "corpus_version": "robust04-d2d-pilot-v1",
+  "k": 100,
+  "rel_threshold": 1,
+  "budgets": {
+    "max_queries_per_topic": 1,
+    "query_timeout_s": 30.0,
+    "max_cost_per_topic": 0.0
+  },
+  "required_coverage": 1.0,
+  "coverage_interval_s": 5.0,
+  "coverage_timeout_s": 180.0,
+  "coverage_batch_size": 20,
+  "coverage_workers": 1,
+  "max_search_workers": 4,
+  "fusion": "concat-dedup-first",
+  "unjudged_policy": "report-only",
+  "adapter": "mdfind -onlyin <authorized-corpus-root>",
+  "max_search_paths": 101,
+  "expected_snapshot": "b903a62612afaa46",
+  "qrels_dev_sha256": "6cb9ab209899b0e3",
+  "qrels_test_sha256": "b0756dca1a93b2fad252e3ef6ae5210da5202ca70b700d5e2f25d21432a0ac8f",
+  "qrels_test_canonical_sha256": "ceeb548988df742d",
+  "optimization": {
+    "campaign": "robust04-d2d-dev-v1",
+    "baseline_strategy": "strategies/baseline-a.json",
+    "baseline_strategy_hash": "1ac6283b1b5179b1",
+    "search_space_size": 4,
+    "proposers": [
+      "grid",
+      "random",
+      "stub"
+    ],
+    "max_trials_per_proposer": 4,
+    "max_wallclock_s_per_proposer": 1800,
+    "max_search_workers": 4,
+    "max_search_paths": 101,
+    "max_cost_total": 0.0,
+    "primary_metric": "Hit@100",
+    "tie_breakers": [
+      "MRR@100",
+      "lower mean latency"
+    ],
+    "llm_used": false,
+    "dev_execution": {
+      "metric_engine": {
+        "engine": "ir_measures",
+        "version": "0.4.3"
+      },
+      "baseline": {
+        "Hit@100": 0.1,
+        "MRR@100": 0.003244321710287624,
+        "Recall@100": 0.0011634713293556778,
+        "nDCG@100": 0.002708163396518103,
+        "Judged@100": 0.003125
+      },
+      "proposers": {
+        "grid": {
+          "result": "results/robust04-d2d-dev-v1-grid/",
+          "rows": 5,
+          "accepted": 2,
+          "rejected": 3,
+          "discarded": 0,
+          "best_trial": 2,
+          "best_strategy_hash": "c92eaa140905bc25",
+          "wallclock_s": 1140.94,
+          "Hit@100": 0.4125,
+          "MRR@100": 0.04423358453859026
+        },
+        "random": {
+          "result": "results/robust04-d2d-dev-v1-random/",
+          "rows": 5,
+          "accepted": 2,
+          "rejected": 2,
+          "discarded": 1,
+          "best_trial": 4,
+          "best_strategy_hash": "cb086d79d2867073",
+          "wallclock_s": 821.66,
+          "Hit@100": 0.35,
+          "MRR@100": 0.040180965834124366
+        },
+        "stub": {
+          "result": "results/robust04-d2d-dev-v1-stub/",
+          "rows": 5,
+          "accepted": 3,
+          "rejected": 1,
+          "discarded": 1,
+          "best_trial": 2,
+          "best_strategy_hash": "c92eaa140905bc25",
+          "wallclock_s": 808.69,
+          "Hit@100": 0.4125,
+          "MRR@100": 0.042544596443352165
+        }
+      }
+    },
+    "selected_candidate": {
+      "proposer": "grid",
+      "strategy_hash": "c92eaa140905bc25",
+      "artifact": "results/robust04-d2d-dev-v1-grid/best.json",
+      "dev_Hit@100": 0.4125,
+      "dev_MRR@100": 0.04423358453859026,
+      "selection_note": "Grid and stub selected the identical strategy hash with Hit@100 0.4125; grid is recorded first. Small MRR differences between identical-hash runs are treated as observed-order variation because the primary metric was stable."
+    }
+  },
+  "coverage": {
+    "required_coverage": 1.0,
+    "verified_inputs": 100,
+    "found_inputs": 100,
+    "coverage": 1.0,
+    "attempts": 1,
+    "elapsed_s": 35.1,
+    "method": "Scoped kMDItemTextContent positive control paired with exact kMDItemFSName per member; OR batches of 20.",
+    "batch_size": 20,
+    "workers": 1,
+    "interval_s": 5,
+    "timeout_s": 180
+  },
+  "heldout": {
+    "status": "completed-one-shot",
+    "result": "results/robust04-heldout/one-shot.json",
+    "baseline_strategy_hash": "1ac6283b1b5179b1",
+    "candidate_strategy_hash": "c92eaa140905bc25",
+    "members": 20,
+    "topics": 20,
+    "coverage": 1.0,
+    "metrics": {
+      "baseline": {
+        "Hit@100": 0.2,
+        "MRR@100": 0.0047618377494538485,
+        "Recall@100": 0.0011541415943995437,
+        "nDCG@100": 0.0021186388649455986,
+        "Judged@100": 0.0025
+      },
+      "candidate": {
+        "Hit@100": 0.25,
+        "MRR@100": 0.03601388888888889,
+        "Recall@100": 0.016862257088244664,
+        "nDCG@100": 0.018874235099669213,
+        "Judged@100": 0.0155
+      }
+    },
+    "interpretation": "One-shot held-out Hit@100 improved by 0.05 (4/20 to 5/20); MRR/nDCG and judged coverage were higher. With n=20 and low Judged@100, this is inconclusive evidence rather than a generalized superiority claim."
+  },
+  "heldout_authorized": true,
+  "heldout_authorization_scope": "Owner requested completion of the planned campaign in the current instruction.",
+  "blockers": [],
   "validation": {
     "method": "read-only streaming aggregate validation",
     "source_paths_or_filenames_emitted": false,
@@ -27,7 +213,7 @@
       "document_count_matches": true,
       "qrels_sha256_matches": true,
       "qrels_rows_well_formed": true,
-      "topic_count_matches": false
+      "topic_count_matches": true
     }
   },
   "validation_policy": {
@@ -38,6 +224,5 @@
     "ready_requires_resolved_topic_universe": true
   },
   "shared_index_caveat": "Spotlight uses the shared host index; scoped queries do not constitute an isolated index.",
-  "split_definition": null,
-  "split_ready": false
+  "split_ready": true
 }

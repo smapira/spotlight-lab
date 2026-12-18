@@ -1,0 +1,50 @@
+{
+  "strategy": {
+    "schema_version": 1,
+    "source": [
+      "filename",
+      "body"
+    ],
+    "extractor": "tfidf",
+    "max_terms": 3,
+    "fields": [
+      "kMDItemFSName",
+      "kMDItemTextContent"
+    ],
+    "operator": "OR",
+    "max_queries": 1,
+    "match": "substring",
+    "modifiers": "cd",
+    "rewriter": "none",
+    "rewriter_params": {}
+  },
+  "strategy_hash": "c92eaa140905bc25",
+  "trial": 2,
+  "metrics": {
+    "aggregate": {
+      "Hit@1": 0.0,
+      "Hit@10": 0.1375,
+      "Hit@100": 0.4125,
+      "Recall@100": 0.01754956148082173,
+      "MRR@100": 0.04423358453859026,
+      "nDCG@100": 0.022454832524816438,
+      "Judged@100": 0.018030898876404494
+    },
+    "n_scored": 80,
+    "n_excluded_or_disqualified": 0,
+    "exclusions_by_reason": {},
+    "metric_engine": {
+      "engine": "ir_measures",
+      "version": "0.4.3"
+    },
+    "latency_s": {
+      "mean": 7.92092426243762,
+      "p50": 7.4807922708569095,
+      "p95": 12.490155972668433
+    }
+  },
+  "campaign": "robust04-d2d-dev-v1",
+  "proposer": "grid",
+  "corpus_snapshot": "b903a62612afaa46",
+  "qrels_sha256": "6cb9ab209899b0e3"
+}

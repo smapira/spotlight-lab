@@ -20,6 +20,7 @@ from __future__ import annotations
 import json
 import statistics
 import time
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -136,13 +137,21 @@ def coverage_expectations(members: dict) -> list[tuple[str, str, str]]:
 def measure_coverage(root: str | Path, members: dict, *,
                      interval_s: float = DEFAULT_POLL_INTERVAL_S,
                      timeout_s: float = DEFAULT_COVERAGE_TIMEOUT_S,
+                     max_workers: int = 1,
+                     batch_size: int = 1,
                      search_fn=None) -> dict:
     """Poll ``mdfind`` until all coverage tokens hit or timeout.
 
     Returns per-file findings plus the aggregate coverage. Files still
     missing at timeout carry an exclusion reason (``ingestion-timeout``)
-    so scored aggregation can drop them honestly.
+    so scored aggregation can drop them honestly. When ``batch_size`` is
+    greater than one, each clause pairs an exact filename with that file's
+    body token before the clauses are ORed, preserving per-file attribution.
     """
+    if type(max_workers) is not int or max_workers < 1:
+        raise ValueError("max_workers must be a positive integer")
+    if type(batch_size) is not int or batch_size < 1:
+        raise ValueError("batch_size must be a positive integer")
     root_path = Path(root)
     pending = {rel: (fld, tok) for rel, fld, tok in coverage_expectations(members)}
     found_at: dict[str, float] = {}
@@ -151,17 +160,55 @@ def measure_coverage(root: str | Path, members: dict, *,
     deadline = started + timeout_s
     while pending and time.monotonic() <= deadline:
         attempts += 1
-        for rel in list(pending):
-            fld, tok = pending[rel]
-            query = compiler.predicate(fld, tok)
+
+        def search_batch(relpaths: list[str]) -> tuple[str, ...]:
+            clauses = []
+            for rel in relpaths:
+                fld, tok = pending[rel]
+                body = compiler.predicate(fld, tok)
+                if batch_size == 1:
+                    clauses.append(body)
+                else:
+                    filename = compiler.predicate(
+                        "kMDItemFSName", Path(rel).name, match="exact"
+                    )
+                    clauses.append(compiler.boolean("AND", [filename, body]))
+            query = compiler.boolean("OR", clauses)
+            remaining = max(0.0, deadline - time.monotonic())
+            if remaining == 0.0:
+                return ()
             if search_fn is None:
-                result = spotlight.search(root_path, query)
+                result = spotlight.search(
+                    root_path, query,
+                    timeout=min(spotlight.DEFAULT_QUERY_TIMEOUT_S, remaining),
+                )
                 returned = set(_relpaths(result, root_path))
             else:
                 returned = set(search_fn(query))
-            if rel in returned:
-                found_at[rel] = time.monotonic() - started
-                del pending[rel]
+            return tuple(rel for rel in relpaths if rel in returned)
+
+        pending_relpaths = list(pending)
+        batches = [
+            pending_relpaths[start:start + batch_size]
+            for start in range(0, len(pending_relpaths), batch_size)
+        ]
+        if max_workers == 1:
+            checked = map(search_batch, batches)
+        else:
+            executor = ThreadPoolExecutor(
+                max_workers=min(max_workers, len(batches))
+            )
+            checked = executor.map(search_batch, batches)
+        try:
+            for found_relpaths in checked:
+                for rel in found_relpaths:
+                    if rel not in pending:
+                        continue
+                    found_at[rel] = time.monotonic() - started
+                    del pending[rel]
+        finally:
+            if max_workers > 1:
+                executor.shutdown(wait=True, cancel_futures=True)
         if pending and time.monotonic() <= deadline:
             time.sleep(min(interval_s, max(0.0, deadline - time.monotonic())))
     total = len(members["files"])

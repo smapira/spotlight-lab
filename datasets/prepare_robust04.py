@@ -11,9 +11,10 @@ Example:
         --corpus-root "$ROBUST04_CORPUS" \
         --qrels-file "$ROBUST04_QRELS"
 
-An inventory verification is not campaign readiness. In particular, this
-validator will report a blocked inventory while the topic-count discrepancy
-remains unresolved.
+An inventory verification is not campaign readiness. The scoring universe is
+the set of qrels-labeled topics; an official source topic absent from qrels is
+excluded rather than treated as nonrelevant. Derivation, split, and Spotlight
+coverage still need separate validation before scoring.
 """
 
 from __future__ import annotations
@@ -26,7 +27,10 @@ from pathlib import Path
 from typing import Any
 
 EXPECTED_DOC_COUNT = 528155
-EXPECTED_TOPIC_COUNT = 250
+# The authorized qrels and D2D manifests define 249 label-bearing topics.
+# The official source topic set has 250; its one topic without qrels is not a
+# scorable unit and must not be imputed as a negative.
+EXPECTED_TOPIC_COUNT = 249
 EXPECTED_QRELS_SHA256 = (
     "f8f2c972d3c710d85daa7ead02daf4ffe2bbe3647c9f3904500182f43ddbf4c3"
 )

@@ -205,8 +205,8 @@ T5 (Report・export・Kaseifu 受渡し)
   - `src/spotlight_lab/report.py` (固定列順 report 生成器。Hit/Recall 区別・上限・Judged・除外率・sealed 回数・未記入警告)
   - `src/spotlight_lab/cli.py` (`benchmark make-corpus/coverage/run/report` を追加。将来の `evaluate` は `benchmark run --split test` 経路を再利用する)
   - `strategies/baseline-a.json` (凍結 strategy A。開発・sealed 両用の固定値)
-  - `datasets/make_benchmark_corpus.py` (フォールバック生成スクリプト)、`datasets/prepare_robust04.py` (Robust 取得手順・不在時の `pending-entity` manifest 記録)
-  - `datasets/benchmark_fallback_members.json` (56 件の独立メンバー表)、`datasets/benchmark_fallback_qrels_dev.json` (8 topics)・`_test.json` (4 topics。dev/test 物理分離)、`datasets/robust04_manifest.json` (後継 `disks45/nocr` 選択・agreement 要件。`status: pending-entity`)
+  - `datasets/make_benchmark_corpus.py` (フォールバック生成スクリプト)、`datasets/prepare_robust04.py` (Robust04 読み取り専用 inventory validator; 2026-12-20 の D2D campaign manifest と併用)
+  - `datasets/benchmark_fallback_members.json` (56 件の独立メンバー表)、`datasets/benchmark_fallback_qrels_dev.json` (8 topics)・`_test.json` (4 topics。dev/test 物理分離)、`datasets/robust04_manifest.json` (2026-12-20 に NIST agreement 済みの既存 corpus を使う Robust04 D2D campaign manifest として更新、詳細は `documents/plans/robust04-autonomous-optimization.md`)
   - `experiments/benchmark-fallback-2026-12-16.json` (凍結 campaign manifest。K=100・rel=1・fusion・予算・split・hash・取得手順)
 - 結果ファイル: `results/benchmark-2026-12-16/` (`dev.json`・`test.json`・`coverage.json`・`meta.json`・`report.md`・`sealed_runs.jsonl`)
 - 検証結果:
@@ -219,7 +219,7 @@ T5 (Report・export・Kaseifu 受渡し)
   - sealed 再実行ガードの動作を確認 (2 回目は拒否)。フォールバック決定の要点: (a) Robust 実体は NIST agreement が必要で不在のため別 campaign に分離、(b) BM25/TF-IDF は Java 不可 (doctor で `unavailable` 確認) のため stdlib 実装を選択し、scikit-learn 追加を見送った (56 文書に重い依存は不要・監査容易性優先)、(c) K=100 のまま小規模 corpus で実行したため参照系の Judged@K が低く、report に割引警告が出る (正直な記録)
   - README 歴史値の転用なし (report 生成テストで数値の混入を検査)
 - G2 判定用の凍結案: 主指標 Hit@100・tie-break MRR@100→latency 低、K=100・rel=1・fusion `concat-dedup-first`・unjudged `report-only`、予算 (max_queries 1 / timeout 30s / cost 0)、dev/test topic 表 (manifest の splits)。凍結は G2 レビューで行う
-- 残課題: G2 人間レビュー。Robust04 実体の入手 (NIST agreement) と Kaseifu 導出文書の入手 or 再導出手順の文書化。フォールバック corpus は識別力が弱い (Hit@100 が飽和) ため、Robust 置換 campaign で再測定すること
+- 残課題: G2 人間レビュー。Robust04 は NIST agreement 済みで、既存 host corpus の D2D 100-input pilot を別 campaign として実施済み（`documents/plans/robust04-autonomous-optimization.md` §3）。フォールバック corpus は識別力が弱い (Hit@100 が飽和) ため、Robust 置換の評価は上記別 campaign の結果を参照すること
 
 ## 6. T3 — Phase 3: Autonomous Research Loop (自動化)
 

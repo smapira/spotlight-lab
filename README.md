@@ -4,7 +4,7 @@
 
 An independent research project for characterizing Spotlight's observable retrieval behavior and automatically optimizing the information and queries supplied to it.
 
-Status: Implemented through Phase 5 (T0–T5) on the fallback synthetic benchmark. The harness below is implemented and exercised end to end (probe → benchmark → optimize → contrast → sealed final evaluation → validated export); remaining gaps are honestly recorded, not claimed away: the TREC Robust04 entity is not obtained (NIST agreement required), real-LLM rewriting is unmeasured (stub path only), and DSPy/MIPRO was declined (G4 not met). See [documents/research-report.md](documents/research-report.md) for the full report and [documents/setup.md](documents/setup.md) for reproduction steps.
+Status: Implemented through Phase 5 (T0–T5) on the fallback synthetic benchmark. The harness below is implemented and exercised end to end (probe → benchmark → optimize → contrast → sealed final evaluation → validated export). The authorized Robust04 corpus is also available under the owner's NIST agreement, and its separate non-LLM D2D campaign (100-input pilot: 80 dev / 20 held-out) is implemented and was run once. Dev Hit@100 improved from 0.10 to 0.4125, but the one-shot held-out improvement was smaller (0.20 to 0.25, n=20) and is not a generalization claim. Real-LLM rewriting remains unmeasured (stub path only), and DSPy/MIPRO was declined (G4 not met). See [documents/research-report.md](documents/research-report.md) for the full report and [documents/setup.md](documents/setup.md) for reproduction steps.
 
 ## 1. Motivation
 
@@ -203,6 +203,7 @@ spotlight-lab/
 │   ├── optimizer.py          # Trial orchestration and baseline optimizers
 │   ├── proposer.py           # Optional local/remote LLM proposer (+ stub)
 │   ├── rewriters.py          # PRF/query2doc-inspired expansion (Phase 4)
+│   ├── robust04_heldout.py   # Privacy-safe one-shot Robust04 held-out scorer
 │   └── contrast.py           # Arm-contrast tables (Phase 4)
 ├── datasets/                # Preparation scripts, manifests, synthetic fixtures
 ├── strategies/              # Versioned accepted and rejected strategies (+ validated export)
@@ -221,9 +222,10 @@ spotlight-lab doctor [--volume /Volumes/SpotlightLab] [--format json|text]
 spotlight-lab probe {make-fixtures,coverage,run,list} [--root ...] [--repeats 10] [--out-dir ...]
 spotlight-lab benchmark {make-corpus,coverage,run,report} [--split dev|test] [--strategy ...] [--out-dir ...]
 spotlight-lab optimize [--config ...] [--strategy ...] [--proposer stub|random|grid|remote] [--out-dir ...] [--trials N]
+spotlight-lab robust04-heldout --qrels ... --members ... --root ... --manifest ... --baseline ... --best ... [--idf-cache ...]
 ```
 
-Run `spotlight-lab <command> --help` for the exact arguments. Sealed evaluation uses `benchmark run --split test` (there is no separate `evaluate` command); reuse is refused by the sealed guard without an explicit recorded reason. See §9 and [`documents/setup.md`](documents/setup.md).
+Run `spotlight-lab <command> --help` for the exact arguments. Sealed fallback evaluation uses `benchmark run --split test` (there is no separate `evaluate` command); reuse is refused by the sealed guard without an explicit recorded reason. The separate Robust04 held-out scorer writes only an aggregate one-shot result and refuses a repeat. See §9 and [`documents/setup.md`](documents/setup.md).
 
 ## 9. Reproducibility and Agent Boundaries
 
@@ -233,18 +235,18 @@ Use an isolated research corpus and read-only search operations. Never allow aut
 
 ## 10. Implementation status
 
-The historical phase labels in early design notes differ from the task IDs used during implementation. Current status follows T0–T5 in [`documents/plans/implementation-plan.md`](documents/plans/implementation-plan.md):
+The historical phase labels in early design notes differ from the task IDs used during implementation. Current status follows T0–T5 in [`documents/plans/implementation-plan.md`](documents/plans/implementation-plan.md), with the Robust04 D2D work tracked in [`documents/plans/robust04-autonomous-optimization.md`](documents/plans/robust04-autonomous-optimization.md):
 
 - **T0 — Environment and CLI:** implemented (Python/uv setup and `doctor`).
 - **T1 — Spotlight probe:** implemented and run on the isolated synthetic volume; observations and limits are recorded.
-- **T2 — Benchmark:** evaluator, baselines and fallback synthetic campaign implemented and run. The original T2 campaign used the fallback because Robust04 was not then available; a separate Robust04 campaign is now being prepared and remains blocked on resolving the topic universe.
-- **T3 — Research loop:** strategy validation, ledger, grid/random search and stub proposer implemented and run on dev data. This does not establish real-LLM effectiveness.
+- **T2 — Benchmark:** evaluator, baselines and fallback synthetic campaign implemented and run. The original T2 campaign used the fallback because Robust04 was not then available. Its separate Robust04 inventory, 249-topic policy, seed-42 D2D derivation, topic-connected 80/20 split and 100/100 scoped coverage are verified in `datasets/robust04_manifest.json`; the Robust04 D2D campaign is recorded in §3.6 of the research report.
+- **T3 — Research loop:** strategy validation, ledger, grid/random/stub search implemented and run on the fallback dev data and on the Robust04 D2D dev split (same 4-strategy space and budget; no LLM). Robust04 held-out one-shot results are in `results/robust04-heldout/one-shot.json`; no generalized superiority is claimed.
 - **T4 — Optimization contrasts:** PRF- and Query2doc-inspired comparisons implemented and run with the available stub path. DSPy/MIPRO was not implemented because its G4 entry condition was not met.
 - **T5 — Report and export:** report, validated fallback strategy export and final sealed evaluation implemented and recorded.
 
-**Not completed or not claimed:** a Robust04-based campaign, measured real-LLM rewriting, DSPy/MIPRO optimization, and downstream destination-recommendation or cognitive-load evaluation. These are data-access, evidence, conditional-scope, or out-of-scope limitations—not missing implementation of the completed T0–T5 harness.
+**Not completed or not claimed:** full-corpus Robust04 evaluation beyond the 100-input D2D pilot, measured real-LLM rewriting, DSPy/MIPRO optimization, and downstream destination-recommendation or cognitive-load evaluation. These are data-scope, evidence, conditional-scope, or out-of-scope limitations—not missing implementation of the completed T0–T5 harness.
 
-Measured gains are reported only for the measured conditions in [`documents/research-report.md`](documents/research-report.md) (fallback synthetic corpus, n=4 sealed topics with overlapping intervals); no general superiority is claimed.
+Measured gains are reported only for the measured conditions in [`documents/research-report.md`](documents/research-report.md) (fallback synthetic corpus, n=4 sealed topics; Robust04 D2D 80 dev / 20 held-out inputs): the dev improvement did not fully retain on Robust04 held-out, Wilson intervals overlap, and no general superiority is claimed.
 
 ## References
 

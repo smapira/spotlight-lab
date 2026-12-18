@@ -7,6 +7,7 @@ the research volume are never touched.
 from __future__ import annotations
 
 import subprocess
+import sys
 
 import pytest
 
@@ -35,6 +36,127 @@ def test_search_uses_onlyin_and_single_argv(tmp_path):
     assert result.paths == [str(tmp_path / "a.txt")]
     assert result.returncode == 0
     assert result.latency_s >= 0.0
+
+
+def test_search_max_paths_stops_after_unique_scoped_paths(tmp_path, monkeypatch):
+    first = tmp_path / "first.txt"
+    second = tmp_path / "second.txt"
+    third = tmp_path / "third.txt"
+    outside = tmp_path.parent / "outside.txt"
+    stdout = "\n".join(map(str, (first, first, outside, second, third)))
+    original_resolve = spotlight.resolve_under_root
+    seen = []
+
+    def counting_resolve(path, root):
+        seen.append(str(path))
+        return original_resolve(path, root)
+
+    monkeypatch.setattr(spotlight, "resolve_under_root", counting_resolve)
+    result = spotlight.search(
+        tmp_path,
+        "query",
+        max_paths=2,
+        runner=lambda *_args: FakeProc(stdout=stdout),
+    )
+
+    assert result.paths == [str(first.resolve()), str(second.resolve())]
+    # It stops once two unique in-root paths have been accepted; the final
+    # stdout path is never resolved.
+    assert str(third) not in seen
+    assert len(seen) == 3  # duplicate raw output is skipped before resolution
+
+
+@pytest.mark.parametrize("limit", [0, -1, True, 1.5])
+def test_search_rejects_invalid_max_paths(tmp_path, limit):
+    with pytest.raises(SearchError, match="max_paths"):
+        spotlight.search(tmp_path, "query", max_paths=limit)
+
+
+def test_default_search_streams_partial_lines_and_stops_child_at_cap(tmp_path):
+    first = tmp_path / "first.txt"
+    second = tmp_path / "second.txt"
+    third = tmp_path / "third.txt"
+    outside = tmp_path.parent / "outside.txt"
+    processes = []
+    script = (
+        "import os,sys,time\n"
+        "first,second,outside,third=sys.argv[1:]\n"
+        "raw=first.encode(); os.write(1,raw[:4]); os.write(1,raw[4:]+b'\\n')\n"
+        "os.write(1,b'bad\\x00path\\n')\n"
+        "os.write(1,(outside+'\\n'+second+'\\n').encode())\n"
+        "time.sleep(5)\n"
+        "os.write(1,(third+'\\n').encode())\n"
+    )
+
+    def fake_popen(_cmd, **kwargs):
+        process = subprocess.Popen(
+            [sys.executable, "-c", script, str(first), str(second),
+             str(outside), str(third)],
+            **kwargs,
+        )
+        processes.append(process)
+        return process
+
+    result = spotlight.search(
+        tmp_path,
+        "query",
+        timeout=2,
+        max_paths=2,
+        popen_factory=fake_popen,
+    )
+
+    assert result.paths == [str(first.resolve()), str(second.resolve())]
+    assert result.returncode == 0
+    assert result.timed_out is False
+    assert result.latency_s < 2
+    assert processes[0].poll() is not None
+
+
+def test_default_search_timeout_terminates_and_reaps_child(tmp_path):
+    processes = []
+
+    def fake_popen(_cmd, **kwargs):
+        process = subprocess.Popen(
+            [sys.executable, "-c", "import time; time.sleep(5)"],
+            **kwargs,
+        )
+        processes.append(process)
+        return process
+
+    result = spotlight.search(
+        tmp_path,
+        "query",
+        timeout=0.1,
+        max_paths=1,
+        popen_factory=fake_popen,
+    )
+
+    assert result.timed_out is True
+    assert result.returncode == -1
+    assert result.paths == []
+    assert processes[0].poll() is not None
+
+
+def test_default_search_without_cap_reads_all_paths(tmp_path):
+    first, second = tmp_path / "first.txt", tmp_path / "second.txt"
+    script = (
+        "import os,sys\n"
+        "os.write(1,(sys.argv[1]+'\\n'+sys.argv[2]+'\\n').encode())\n"
+    )
+
+    def fake_popen(_cmd, **kwargs):
+        return subprocess.Popen(
+            [sys.executable, "-c", script, str(first), str(second)],
+            **kwargs,
+        )
+
+    result = spotlight.search(
+        tmp_path, "query", popen_factory=fake_popen
+    )
+
+    assert result.paths == [str(first.resolve()), str(second.resolve())]
+    assert result.returncode == 0
+    assert result.timed_out is False
 
 
 def test_search_drops_paths_outside_root(tmp_path):
