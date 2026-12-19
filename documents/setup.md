@@ -311,23 +311,26 @@ The corpus, source manifest, qrels, and Spotlight index are read-only.
 - **Observed status:** the final-code dev run was stopped before its first
   durable strategy checkpoint (0 of 6,345,216,000). The private IDF cache is
   ready and the exact-query cache holds 4,080 rows, but an observed 31-second
-  interval grew that cache from 1,764 to 2,889 rows (~36.3 exact-query
-  results/s). At that rate the full Cartesian target is not viable in this
-  environment; no exhaustive result or best Hit@1 metric exists yet. The first
-  checkpoint interval is 100,000 outcomes, so resuming currently repeats the
-  uncheckpointed prefix. Do not present the 99-row smoke fixture as a
-  substitute.
+  interval grew that cache from 1,764 to 2,889 rows (~36.3 cache entries/s).
+  This is not a pure Spotlight query rate: entries are separated by input and
+  phase even when raw query bytes match. No exhaustive result or best Hit@1
+  metric exists yet. The first checkpoint interval is 100,000 outcomes, so
+  resuming currently repeats the uncheckpointed prefix. Do not present the
+  99-row smoke fixture as a substitute.
 - **Read-only equivalence analysis:** run
   `uv run python -m spotlight_lab.robust04_exhaustive --equivalence-summary`
   for compiler-proven class counts without workspace access or scoring. The
   structural reduction is at most 127,034,882 classes (49.95×); read-only dev
   term grouping measured 12,031,921 exact static classes plus a conservative
-  50,135,041 PRF upper bound (62,166,962 total, ~102× fewer), still billions of
-  per-topic evaluations at ~36.3 results/s and therefore not a viable one-host
-  run. `src/spotlight_lab/robust04_equivalence.py` provides the private SQLite
-  `BundleOutcomeIndex` and `group_equivalent_strategies()` streaming grouping
-  primitives; they do not invoke Spotlight and are not wired into the default
-  scoring loop. The scorer now uses the frozen exhaustive-campaign budget (8)
-  for baseline and candidate evaluation while leaving the base manifest's
-  budget (1) unchanged. A regression test covers this correction; no Robust04
-  scoring was rerun.
+  50,135,041 PRF upper bound (62,166,962 total, ~102× fewer). For static
+  `none`+`q2d` queries, the current cache creates 1,050,861,120 context entries
+  for 709,401,840 exact raw query strings; identical raw results could be shared
+  across contexts. The former ~4.4-year runtime estimate is not a strict bound
+  and overstates static raw-query work; PRF final-query count and component
+  timings remain unmeasured. `src/spotlight_lab/robust04_equivalence.py`
+  provides the private SQLite `BundleOutcomeIndex` and
+  `group_equivalent_strategies()` primitives, but they are not wired into the
+  default scoring loop. The scorer now uses the frozen exhaustive-campaign
+  budget (8) for baseline and candidate evaluation while leaving the base
+  manifest's budget (1) unchanged. This correction has a regression test; no
+  Robust04 scoring was rerun.

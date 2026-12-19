@@ -148,14 +148,13 @@ regenerated, or rerun.
 
 ### 3.9 Scalability and exact equivalence analysis (no new scoring)
 
-- **Retained throughput:** there is no durable strategy checkpoint or aggregate
-  log from the stopped run, so per-strategy outcome throughput cannot be
-  recovered from retained state. The private exact-query cache finished at
-  4,080 rows; during the retained 31-second observation interval it grew from
-  1,764 to 2,889 rows (~36.3 exact-query results/s). If every topic required a
-  fresh query (80 per none/q2d strategy; up to 160 for PRF), that rate would
-  correspond to at most ~0.45 strategies/s; cache hits make the actual
-  uncheckpointed strategy rate unobservable.
+- **Retained run measurement:** there is no durable strategy checkpoint or
+  aggregate log from the stopped run, so per-strategy throughput cannot be
+  recovered. The private query cache finished at 4,080 rows; during the
+  retained 31-second interval it grew from 1,764 to 2,889 rows (36.3 cache
+  entries/s). This is not a pure `mdfind` rate: it combines query execution,
+  result handling, and SQLite writes, and the cache key can create multiple
+  entries for the same raw query.
 - **Exact compiler-level equivalences:** `compiler.compile_strategy` returns
   `[query][:max_queries]`, so `max_queries` 1–8 compile to the same single-query
   bundle (8× exact multiplicity). Generated terms contain only alphanumeric/CJK
@@ -180,16 +179,38 @@ regenerated, or rerun.
   conservative PRF upper bound (64 parameter arms × 96 non-empty term vectors ×
   8,160 shapes, plus the one empty failure class) is 50,135,041 classes. Total
   exact-static plus PRF bound: 62,166,962 classes (~102× fewer than 6.345B).
-- **Unavoidable cost:** even after every exact grouping, each distinct query
-  bundle must be evaluated over 80 dev inputs. That is ~4.97 billion per-topic
-  class evaluations at the 62.17M-class bound; at the measured ~36.3
-  query-results/s, query execution alone is on the order of years (about 4.4
-  years, with ~0.85 years for the exact static 12.03M classes and the remainder
-  for the PRF bound), before PRF initial feedback rounds and metric/scoring
-  overhead. Non-identical query strings cannot be merged without a validated
-  index-semantic assumption; Spotlight ranking is opaque, so there is no exact
-  symbolic shortcut. Full coverage is therefore not viable as a one-host job
-  under the current runtime.
+- **Raw-query cache bottleneck:** the current cache key includes input identity,
+  input hash, phase, and PRF feedback state in addition to exact query bytes,
+  even though `_search_once` calls the adapter with only the corpus root and
+  query. These context fields do not affect raw Spotlight paths when the query
+  bytes, corpus/index snapshot, scope, path cap, and execution settings are
+  identical. Self-exclusion happens after the raw result is returned. They
+  therefore prevent safe cross-input/phase reuse of identical raw results.
+- **Read-only duplicate count:** over the frozen dev input term vectors and
+  query shapes, the static `none` + `q2d` set has 1,050,861,120 current cache
+  contexts but 709,401,840 unique raw query byte strings (341,459,280 duplicate
+  contexts). The current cache key creates 1.48 contexts per raw query on this
+  set. PRF initial queries add 61,689,600 contexts under the current key but
+  zero new raw query strings because they equal the corresponding base
+  queries. PRF final queries depend on feedback retrieval and were not measured.
+  These counts were derived from dev data and the IDF cache only; no Spotlight
+  query or scoring was run.
+- **Runtime estimate correction:** the previous ~4.4-year estimate multiplied
+  the 62.17M query-bundle class upper bound by 80 inputs and divided by the
+  short-sample cache-entry rate. It is not a strict lower or upper bound and
+  overstates the static raw-query count: that estimate implies ~963M
+  class-input queries, versus 709.4M unique static query byte strings (~1.36×
+  fewer raw queries, or ~0.62 years at the same sampled rate). PRF final query
+  count, per-topic scoring overhead, index latency variation, and the cache
+  entry rate for truly unique queries remain unmeasured. The evidence identifies
+  query/result volume and repeated per-topic work as the bottlenecks, but does
+  not support one exact total runtime or isolate `mdfind` from SQLite overhead.
+- **Execution implication:** query-level result reuse can reduce repeated
+  `mdfind` calls without merging different query strings or changing strategy
+  outcomes. However, the default loop still enumerates strategies and scores
+  their topic outcomes separately; the equivalence helpers below are not wired
+  into it. The current evidence therefore does not establish that full coverage
+  is feasible on one host.
 - **Implemented grouping helpers:** `src/spotlight_lab/robust04_equivalence.py`
   now provides `structural_equivalence_plan()` (and
   `python -m spotlight_lab.robust04_exhaustive --equivalence-summary`),
@@ -200,20 +221,21 @@ regenerated, or rerun.
   dimensions, class reuse, privacy, and reopen/rejection. No new scoring or
   full-run restart was performed; the default scoring loop was not wired to
   this helper because full coverage remains infeasible.
-- **Concrete full-coverage execution design (not executed):** (1) fix the
-  scoring manifest's query budget first (see blocker below); (2) generate
+- **Concrete full-coverage execution design (not executed):** (1) generate
   symbolic class descriptors from the factored axes and dev term vectors,
   using external-memory bucket/partition files or SQLite keyed by plan-bound
-  bundle digest, never materializing 6.345B strategy objects; (3) for none/q2d
-  precompute exact class keys and evaluate one representative per class; (4)
-  for PRF run a two-phase group: evaluate each base query bundle once, derive
-  feedback expansion per (feedback_docs, expansion_terms), then dynamically
-  group final query bundles by digest; (5) fold each class outcome into shard
-  aggregates using symbolic member multiplicities and retain class/ordinal
-  lookup for best selection; (6) keep raw queries/results private and publish
-  aggregate counts only. Even with this design, providing all 6.345B individual
-  strategy outcomes requires streaming/symbolic member expansion and external
-  storage; no domain reduction or sampling is proposed.
+  bundle digest, never materializing 6.345B strategy objects; (2) key raw
+  Spotlight results by query semantics so identical query bytes share one
+  result across inputs and phases; (3) for none/q2d precompute exact class keys
+  and evaluate one representative per class; (4) for PRF run a two-phase
+  group: evaluate each base query bundle once, derive feedback expansion per
+  (feedback_docs, expansion_terms), then dynamically group final query bundles
+  by digest; (5) fold each class outcome into shard aggregates using symbolic
+  member multiplicities and retain class/ordinal lookup for best selection;
+  (6) keep raw queries/results private and publish aggregate counts only.
+  Even with this design, providing all 6.345B individual strategy outcomes
+  requires streaming/symbolic member expansion and external storage; no domain
+  reduction or sampling is proposed.
 - **Scoring-budget correction:** the audit found that strategy validation used
   `max_queries_per_topic=8` while `run_exhaustive()` passed the base
   `datasets/robust04_manifest.json` budget of 1 to the evaluator. Since PRF uses
