@@ -2,10 +2,12 @@ import json
 
 import pytest
 
-from spotlight_lab import compiler
+from spotlight_lab import benchmark, compiler
 from spotlight_lab.robust04_exhaustive import (
     ShardJournal,
     _accumulate_outcome,
+    _campaign_budgets,
+    _campaign_scoring_manifest,
     _empty_aggregate,
     _privacy_safe_strategy_result,
     iter_strategies,
@@ -35,6 +37,22 @@ def test_full_space_count_is_compiler_checked_and_exhaustive():
         "rewriter": 81,
     }
     assert not any(summary["compiler_domain_checks"]["invalid_by_axis"].values())
+
+
+def test_scoring_uses_frozen_exhaustive_budget_without_mutating_base_manifest():
+    base_manifest = {
+        "budgets": {
+            "max_queries_per_topic": 1,
+            "query_timeout_s": 30.0,
+            "max_cost_per_topic": 0.0,
+        },
+    }
+    scoring_manifest = _campaign_scoring_manifest(base_manifest)
+
+    assert _campaign_budgets() == {"max_queries_per_topic": 8}
+    assert benchmark.manifest_config(scoring_manifest).max_queries_per_topic == 8
+    assert scoring_manifest["budgets"]["query_timeout_s"] == 30.0
+    assert base_manifest["budgets"]["max_queries_per_topic"] == 1
 
 
 def test_strategy_ids_and_unranking_are_stable_without_materialization():

@@ -146,6 +146,84 @@ regenerated, or rerun.
   `quick_check`; 19.4 GiB workspace space remained against the 2-GiB reserve.
   This is not an exhaustive result.
 
+### 3.9 Scalability and exact equivalence analysis (no new scoring)
+
+- **Retained throughput:** there is no durable strategy checkpoint or aggregate
+  log from the stopped run, so per-strategy outcome throughput cannot be
+  recovered from retained state. The private exact-query cache finished at
+  4,080 rows; during the retained 31-second observation interval it grew from
+  1,764 to 2,889 rows (~36.3 exact-query results/s). If every topic required a
+  fresh query (80 per none/q2d strategy; up to 160 for PRF), that rate would
+  correspond to at most ~0.45 strategies/s; cache hits make the actual
+  uncheckpointed strategy rate unobservable.
+- **Exact compiler-level equivalences:** `compiler.compile_strategy` returns
+  `[query][:max_queries]`, so `max_queries` 1–8 compile to the same single-query
+  bundle (8× exact multiplicity). Generated terms contain only alphanumeric/CJK
+  token characters, so `match=raw` and `match=exact` emit identical predicate
+  bytes (5 match values become 4 classes). Dev members use flat relpaths and
+  `metadata` contributes no terms, so the 15 source subsets collapse to four
+  behavior classes: empty (3 subsets), filename, body, and filename+body (4
+  subsets each). Empty-source `none`/`prf` strategies compile-fail identically
+  across every shape/parameter value; empty-source `q2d` collapses only
+  extractor and `max_terms`. Single-term `AND`/`OR` is also identical.
+- **Structural bound:** after only those compiler-proven rules, the strategy
+  product collapses to an upper bound of 127,034,882 classes (≥49.95× fewer):
+  none 1,566,721 classes / 78,336,000 members; q2d 25,198,080 / 1,253,376,000;
+  PRF 100,270,081 / 5,013,504,000. Class counts, not raw strategy counts,
+  govern the remaining work.
+- **Dev term-vector measurement (read-only, no Spotlight):** feature extraction
+  over the frozen dev inputs and existing IDF cache yielded 97 distinct term
+  vectors across 256 source-class × extractor × `max_terms` combinations (96
+  non-empty, 1 empty). Grouping the exact final term vectors of `none` plus all
+  16 q2d arms produced 1,477 unique vectors and 12,031,920 exact static
+  query-bundle classes (plus one none empty-source compile-failure class). A
+  conservative PRF upper bound (64 parameter arms × 96 non-empty term vectors ×
+  8,160 shapes, plus the one empty failure class) is 50,135,041 classes. Total
+  exact-static plus PRF bound: 62,166,962 classes (~102× fewer than 6.345B).
+- **Unavoidable cost:** even after every exact grouping, each distinct query
+  bundle must be evaluated over 80 dev inputs. That is ~4.97 billion per-topic
+  class evaluations at the 62.17M-class bound; at the measured ~36.3
+  query-results/s, query execution alone is on the order of years (about 4.4
+  years, with ~0.85 years for the exact static 12.03M classes and the remainder
+  for the PRF bound), before PRF initial feedback rounds and metric/scoring
+  overhead. Non-identical query strings cannot be merged without a validated
+  index-semantic assumption; Spotlight ranking is opaque, so there is no exact
+  symbolic shortcut. Full coverage is therefore not viable as a one-host job
+  under the current runtime.
+- **Implemented grouping helpers:** `src/spotlight_lab/robust04_equivalence.py`
+  now provides `structural_equivalence_plan()` (and
+  `python -m spotlight_lab.robust04_exhaustive --equivalence-summary`),
+  one-way exact bundle digests, a private SQLite `BundleOutcomeIndex`, and
+  `group_equivalent_strategies()` which streams every strategy in order, scores
+  each exact bundle class once, and yields the same aggregate outcome for all
+  members. Tests cover no-op axes, source aliases, raw/exact equality, digest
+  dimensions, class reuse, privacy, and reopen/rejection. No new scoring or
+  full-run restart was performed; the default scoring loop was not wired to
+  this helper because full coverage remains infeasible.
+- **Concrete full-coverage execution design (not executed):** (1) fix the
+  scoring manifest's query budget first (see blocker below); (2) generate
+  symbolic class descriptors from the factored axes and dev term vectors,
+  using external-memory bucket/partition files or SQLite keyed by plan-bound
+  bundle digest, never materializing 6.345B strategy objects; (3) for none/q2d
+  precompute exact class keys and evaluate one representative per class; (4)
+  for PRF run a two-phase group: evaluate each base query bundle once, derive
+  feedback expansion per (feedback_docs, expansion_terms), then dynamically
+  group final query bundles by digest; (5) fold each class outcome into shard
+  aggregates using symbolic member multiplicities and retain class/ordinal
+  lookup for best selection; (6) keep raw queries/results private and publish
+  aggregate counts only. Even with this design, providing all 6.345B individual
+  strategy outcomes requires streaming/symbolic member expansion and external
+  storage; no domain reduction or sampling is proposed.
+- **Scoring-budget correction:** the audit found that strategy validation used
+  `max_queries_per_topic=8` while `run_exhaustive()` passed the base
+  `datasets/robust04_manifest.json` budget of 1 to the evaluator. Since PRF uses
+  two searches per topic, that mismatch would have disqualified PRF outcomes.
+  The runner now loads the frozen exhaustive campaign config and applies its
+  budget of 8 to baseline and candidate scoring without modifying the base
+  manifest. A regression test checks that two-search strategies fit the
+  evaluator budget and that the source manifest remains unchanged. This code
+  correction has not been exercised on Robust04 data; no scoring was run.
+
 ## 4. ベースライン対照表
 
 | 対照 | dev Hit@100 | sealed Hit@100 | 条件差の注意 |

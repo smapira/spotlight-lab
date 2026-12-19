@@ -21,6 +21,7 @@ import subprocess
 import tempfile
 import threading
 import time
+from functools import lru_cache
 from pathlib import Path
 from typing import Any, Iterable
 
@@ -105,10 +106,36 @@ def _raw_strategy(values: tuple) -> dict:
     }
 
 
+@lru_cache(maxsize=1)
+def _campaign_config() -> dict:
+    """Load and validate the frozen config for this exhaustive campaign."""
+    repo_root = Path(__file__).resolve().parents[2]
+    config_path = repo_root / "configs" / "optimize-robust04-expanded-dev-v1.json"
+    config = json.loads(config_path.read_text(encoding="utf-8"))
+    if config.get("campaign") != CAMPAIGN:
+        raise ValueError("expanded-dev config campaign name mismatch")
+    query_budget = config.get("max_queries_per_topic")
+    if (type(query_budget) is not int or query_budget < 2
+            or query_budget > compiler.MAX_QUERIES_LIMIT):
+        raise ValueError("expanded-dev query budget must allow PRF and fit compiler limits")
+    return config
+
+
 def _campaign_budgets() -> dict:
-    # The full schema's max_queries range is the cap. PRF's initial/final
-    # searches also fit within this per-input campaign ceiling.
-    return {"max_queries_per_topic": compiler.MAX_QUERIES_LIMIT}
+    return {
+        "max_queries_per_topic": _campaign_config()["max_queries_per_topic"],
+    }
+
+
+def _campaign_scoring_manifest(base_manifest: dict) -> dict:
+    """Apply this campaign's frozen query budget without changing its base manifest."""
+    manifest = dict(base_manifest)
+    budgets = dict(base_manifest.get("budgets", {}))
+    budgets["max_queries_per_topic"] = _campaign_budgets()[
+        "max_queries_per_topic"
+    ]
+    manifest["budgets"] = budgets
+    return manifest
 
 
 def _validate_factorized_domains() -> dict:
@@ -914,6 +941,7 @@ def run_exhaustive(
 
     base_manifest_path = repo_root / "datasets" / "robust04_manifest.json"
     base_manifest = json.loads(base_manifest_path.read_text(encoding="utf-8"))
+    scoring_manifest = _campaign_scoring_manifest(base_manifest)
     members_path, qrels_path = _prepare_dev_only(
         workspace, private_input_dir, base_manifest
     )
@@ -1020,7 +1048,7 @@ def run_exhaustive(
         baseline_rankings,
         baseline_latencies,
         dev_qrels,
-        base_manifest,
+        scoring_manifest,
         corpus_snapshot=snapshot["digest"],
         coverage=1.0,
         use_ir_measures=None,
@@ -1067,7 +1095,7 @@ def run_exhaustive(
                 rankings,
                 latencies,
                 dev_qrels,
-                base_manifest,
+                scoring_manifest,
                 corpus_snapshot=snapshot["digest"],
                 coverage=1.0,
                 use_ir_measures=None,
@@ -1166,6 +1194,7 @@ def run_exhaustive(
         "validated_total": total,
         "accepted_total": summary["validated_total"],
         "invalid_total": summary["invalid_total"],
+        "scoring_budgets": scoring_manifest["budgets"],
         "completed_total": sum(checkpoint_counts.values()),
         "full_search_complete": (
             checkpoint_ranges_match
@@ -1198,9 +1227,18 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--shards", type=int, default=1)
     parser.add_argument("--checkpoint-every", type=int, default=DEFAULT_CHECKPOINT_EVERY)
     parser.add_argument("--count-only", action="store_true")
+    parser.add_argument(
+        "--equivalence-summary",
+        action="store_true",
+        help="Print the read-only structural equivalence-class analysis (no scoring).",
+    )
     args = parser.parse_args(argv)
     try:
-        if args.count_only:
+        if args.equivalence_summary:
+            from .robust04_equivalence import structural_equivalence_plan
+
+            output = structural_equivalence_plan()
+        elif args.count_only:
             output = validated_space_summary()
         else:
             output = run_exhaustive(
