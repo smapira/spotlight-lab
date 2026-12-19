@@ -45,6 +45,12 @@ REWRITER_NONE = "none"
 REWRITER_PRF = "prf"
 REWRITER_Q2D_DISTILL = "q2d-distill"
 REWRITER_Q2D_NAIVE = "q2d-naive"
+REWRITER_THINKQE = "thinkqe"
+
+# Deterministic iterative-expansion bounds (T5 / issue #9). The accumulated
+# term vector never exceeds the compiler term limit (32); per-round terms are
+# additionally bounded by ``expansion_terms * expansion_count``.
+TOTAL_TERM_CAP = 32
 
 STUB_PSEUDODOC_MODEL = "stub-q2d"
 STUB_PSEUDODOC_VERSION = "1.0"
@@ -64,21 +70,19 @@ class LLMUnavailableError(RuntimeError):
     """
 
 
-def prf_expansion_terms(base_terms: list[str],
-                        feedback_bodies: list[str],
-                        idf: dict,
-                        n_terms: int) -> list[str]:
+def score_novel_terms(excluded_terms: list[str],
+                      feedback_bodies: list[str],
+                      idf: dict,
+                      n_terms: int) -> list[str]:
     """Score novel terms from feedback bodies (RM3-inspired, not exact RM3).
 
-    ``feedback_bodies`` are the top-D accessible documents in observed
-    initial-round order (uniform document weight — rank weighting is
-    deliberately *not* claimed to match any RM3 variant). Each candidate
-    ``w`` (shared indexable rule, excluding ``base_terms``) scores
-    ``sum_d tf(w, d) * idf(w)``; ties keep first-seen order. Returns at
-    most ``n_terms`` terms; ``[]`` when feedback carries nothing novel.
-    Deterministic and dependency-free.
+    Shared scoring rule for ``prf`` and the ThinkQE-inspired iterative
+    expansion: each candidate ``w`` (shared indexable rule, excluding every
+    term in ``excluded_terms``) scores ``sum_d tf(w, d) * idf(w)``; ties keep
+    first-seen order. Returns at most ``n_terms`` terms, ``[]`` when no
+    feedback evidence carries a novel term. Deterministic, dependency-free.
     """
-    base = set(base_terms or ())
+    base = set(excluded_terms or ())
     counts: dict = {}
     first_seen: dict = {}
     order = 0
@@ -99,6 +103,99 @@ def prf_expansion_terms(base_terms: list[str],
               for tok in counts]
     scored.sort()
     return [tok for _, _, tok in scored[:max(0, int(n_terms))]]
+
+
+def prf_expansion_terms(base_terms: list[str],
+                        feedback_bodies: list[str],
+                        idf: dict,
+                        n_terms: int) -> list[str]:
+    """PRF-inspired expansion terms (delegates to shared scoring).
+
+    ``feedback_bodies`` are the top-D accessible documents in observed
+    initial-round order (uniform document weight — rank weighting is
+    deliberately *not* claimed to match any RM3 variant). Novel terms are
+    scored by :func:`score_novel_terms` with ``base_terms`` excluded.
+    """
+    return score_novel_terms(base_terms, feedback_bodies, idf, n_terms)
+
+
+def compose_query_terms(base_terms: list[str], accumulated_terms: list[str],
+                        *, keep_base: bool = True,
+                        limit: int = TOTAL_TERM_CAP) -> list[str]:
+    """Base terms (optionally) + accumulated expansion terms, deduped.
+
+    Order is base-first then accumulation order; the result is bounded by
+    ``min(limit, TOTAL_TERM_CAP)``. ``keep_base=False`` produces an
+    expanded-only vector (empty until an expansion exists).
+    """
+    out: list[str] = list(base_terms) if keep_base else []
+    for term in accumulated_terms or ():
+        if term not in out:
+            out.append(term)
+    return out[:max(0, min(int(limit), TOTAL_TERM_CAP))]
+
+
+def split_expansion_variants(candidates: list[str], expansion_terms: int,
+                             expansion_count: int) -> list[list[str]]:
+    """Split ranked novel candidates into deterministic per-round variants.
+
+    Variant ``j`` gets the ``j``-th slice of ``expansion_terms`` from the
+    ranked candidate list (top-E first). Empty slices are dropped, so fewer
+    than ``expansion_count`` variants may be returned.
+    """
+    width = max(1, int(expansion_terms))
+    count = max(1, int(expansion_count))
+    variants: list[list[str]] = []
+    for index in range(count):
+        chunk = list(candidates[index * width:(index + 1) * width])
+        if chunk:
+            variants.append(chunk)
+    return variants
+
+
+def flatten_variants(variants: list[list[str]]) -> list[str]:
+    """Ordered dedup union of expansion variants."""
+    out: list[str] = []
+    for chunk in variants or ():
+        for term in chunk:
+            if term not in out:
+                out.append(term)
+    return out
+
+
+def update_accumulated(accumulated: list[str], new_terms: list[str], *,
+                       accumulate: bool, capacity: int) -> list[str]:
+    """Accumulate (or replace) expansion terms within the term capacity."""
+    out: list[str] = list(accumulated) if accumulate else []
+    for term in new_terms or ():
+        if term not in out:
+            out.append(term)
+    return out[:max(0, int(capacity))]
+
+
+def select_feedback_docs(ranking: list[str], *, source: str,
+                         corpus_texts: dict, used_docs: list[str],
+                         feedback_docs: int,
+                         redundancy_filter: bool) -> list[str]:
+    """Pick up to D accessible feedback documents from a ranking.
+
+    The source itself is always excluded. When ``redundancy_filter`` is
+    enabled, documents used in earlier rounds (``used_docs``) are excluded
+    too; a document is still returned at most once within a round.
+    """
+    used = set(used_docs or ())
+    selected: list[str] = []
+    for rel in ranking or ():
+        if rel == source or rel in selected:
+            continue
+        if redundancy_filter and rel in used:
+            continue
+        if rel not in (corpus_texts or {}):
+            continue
+        selected.append(rel)
+        if len(selected) >= max(0, int(feedback_docs)):
+            break
+    return selected
 
 
 def stub_pseudodoc(source_filename: str, source_body: str, *,

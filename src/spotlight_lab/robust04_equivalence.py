@@ -116,12 +116,28 @@ def shape_class_counts() -> dict:
 
 
 def rewriter_arm_counts() -> dict[str, int]:
-    """Return the number of validated local parameter combinations per arm."""
+    """Return validated local parameter combinations for the frozen arms.
+
+    Only the pre-T5 local non-LLM arms of the frozen exhaustive campaign
+    (none/prf/q2d-*) are counted, so adding the T5 ``thinkqe`` rewriter does
+    not change the frozen 81-arm domain. Typed parameter specs contribute
+    int ranges (max-min+1), bools (2), or declared choices.
+    """
+    frozen_arms = ("none", "prf", "q2d-distill", "q2d-naive")
     counts: dict[str, int] = {}
-    for arm, spec in compiler.REWRITER_PARAM_SPECS.items():
+    for arm in frozen_arms:
+        spec = compiler.REWRITER_PARAM_SPECS.get(arm, {})
         combinations = 1
-        for _key, (minimum, maximum, _default) in spec.items():
-            combinations *= maximum - minimum + 1
+        for _key, entry in spec.items():
+            if isinstance(entry, tuple):
+                minimum, maximum, _default = entry
+                combinations *= maximum - minimum + 1
+            elif entry.get("type") == "int":
+                combinations *= entry["maximum"] - entry["minimum"] + 1
+            elif entry.get("type") == "bool":
+                combinations *= 2
+            elif entry.get("type") == "choice":
+                combinations *= len(entry["allowed"])
         counts[arm] = combinations
     return counts
 

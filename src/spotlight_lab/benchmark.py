@@ -440,6 +440,13 @@ def run_spotlight_baseline(
     """
     from . import spotlight as spotlight_mod
 
+    normalized_strategy = compiler.validate_strategy(strategy)
+    if (normalized_strategy.get("rewriter", "none") != "none"
+            or normalized_strategy.get("query_mode")
+            == "rewriter-branches"):
+        raise ValueError(
+            "benchmark baseline runner executes no rewriter; use the optimizer "
+            "or thinkqe_eval for rewriter strategies")
     search = search_fn or spotlight_mod.search
     root_path = Path(corpus_root)
     records = {}

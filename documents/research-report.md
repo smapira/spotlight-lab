@@ -246,6 +246,32 @@ regenerated, or rerun.
   evaluator budget and that the source manifest remains unchanged. This code
   correction has not been exercised on Robust04 data; no scoring was run.
 
+### 3.10 ThinkQE-inspired iterative expansion + reasoning layer (synthetic, offline, 2026-12-21)
+
+- **スコープ**: GitHub issue #9。ThinkQE (EMNLP 2025 Findings, DOI 10.18653/v1/2025.findings-emnlp.965) に着想を得た反復クエリ拡張を、新 rewriter `thinkqe`（schema v1 加法的拡張、`configs/strategy-schema-v1-t5-addendum.json`）として追加した。実装は stdlib のみ、依存追加・`pyproject.toml` 変更なし。既存 rewriter (`none`/`prf`/`q2d-*`) の既定挙動・hash・golden 出力は byte-identical、既存 campaign/evaluator/corpus/split/budget/結果は不変。
+- **実装内容**: (a) `rounds` 1..4 の反復フィードバック、(b) 前ラウンド使用文書を除外する `redundancy_filter`、(c) `accumulate` によるラウンド間累積 (上限 compiler 32 語)、(d) `keep_base` と base branch/expanded branch の `branch_order` 付き fusion（Spotlight に term weight がないための代替）、(e) `expansion_count` 個の決定的拡張と `concat-dedup-first` fusion、(f) **必須の二相 reasoning/thinking layer**（thinking provider が bounded structured analysis を返し、expansion phase が analysis + feedback evidence から grounded な novel term を生成）、および `query_mode` (`term-chunks` / `rewriter-branches`) による複数クエリの実動作化。全実行検索を `num_queries` に数え、evaluator の `max_queries_per_topic` で gate、cache key に round/feedback state を含める。
+- **reasoning provider**: 既定 `stub`（決定論・無課金・無送信、`model=stub-reasoning`、`real_reasoning=false`）はオフライン検証・deterministic ablation 専用であり、実 reasoning の証拠ではない。`remote` は明示 opt-in なし/鍵なし/transport 未実装で `LLMUnavailableError` を送出し、optimizer は `discarded` / `llm-unavailable-skip` + `reasoning_provenance.measured=false` を記録して arm を未測定として報告する（private 内容・ID・path・raw 結果は送らない）。実 model は `reasoning_provider` 注入で thinking phase を駆動可能（テストで fake provider の契約を検証）。
+- **評価プロトコル（独自）**: `configs/thinkqe-synthetic-eval-v1.json` + `src/spotlight_lab/thinkqe_eval.py`。完全 synthetic な 6 topics/32 docs (`thinkqe-synthetic-v1`, seed 20261221) と in-process 決定的 matcher（filename/body substring、matched-term 数降順→relpath 昇順）を使用。host corpus・`mdfind`・Spotlight・network・held-out は不使用。K=10、hit cutoffs Hit@2/Hit@10、主指標 Hit@10、副次 Hit@2/MRR@10、分母は全 6 synthetic topics（excluded/unscored は除外として数える）。max_queries_per_topic=8。全 arm budget 内・除外 0・error 0。
+- **結果（aggregate-only, n=6）**:
+
+  | arm | Hit@10 | Hit@2 | MRR@10 | queries mean/max |
+  |---|---:|---:|---:|---:|
+  | baseline-none | 2/6 = 33.3% | 2/6 = 33.3% | 0.3333 | 1.00/1 |
+  | prf-single-round | 4/6 = 66.7% | 2/6 = 33.3% | 0.4444 | 2.00/2 |
+  | thinkqe-r3-reasoning-on | 6/6 = 100.0% | 2/6 = 33.3% | 0.5556 | 3.67/4 |
+  | thinkqe-r3-reasoning-off | 4/6 = 66.7% | 2/6 = 33.3% | 0.4444 | 3.00/4 |
+  | thinkqe-r3-no-redundancy-filter | 4/6 = 66.7% | 2/6 = 33.3% | 0.4444 | 3.00/4 |
+  | thinkqe-r3-no-accumulate | 4/6 = 66.7% | 2/6 = 33.3% | 0.4444 | 3.67/4 |
+  | thinkqe-r1 | 4/6 = 66.7% | 2/6 = 33.3% | 0.4444 | 2.00/2 |
+  | thinkqe-r3-expansions-2 | 6/6 = 100.0% | 2/6 = 33.3% | 0.5556 | 5.00/5 |
+  | thinkqe-r3-no-base-branch | 6/6 = 100.0% | 6/6 = 100.0% | 1.0000 | 3.67/4 |
+  | thinkqe-r3-expanded-first | 6/6 = 100.0% | 6/6 = 100.0% | 1.0000 | 3.67/4 |
+  | thinkqe-r3-no-keep-base | 6/6 = 100.0% | 2/6 = 33.3% | 0.5556 | 3.67/4 |
+
+- **ablation（主指標 Hit@10, paired aggregate）**: reasoning on/off・redundancy filter・accumulate・rounds 3 vs 1 の各比較で on 6/6 vs off 4/6（Δ +2/6 = +33.33pp, candidate-only 2 / baseline-only 0 / both 4 / neither 0）。expansion_count 1 vs 2、base_branch on/off、branch_order、keep_base は Hit@10 差なし。ただし base-first は Hit@2/MRR@10 で expanded-first / no-base-branch より低い（2/6・0.5556 vs 6/6・1.0000）— fusion 順序の記述的観察であり、一般化の主張ではない。
+- **成果物**: `configs/strategy-schema-v1-t5-addendum.json`、`configs/thinkqe-synthetic-eval-v1.json`、`results/thinkqe-synthetic-eval-v1/{report.json,report.md}`、`documents/plans/thinkqe-iterative-expansion.md`、tests (`test_thinkqe.py` 22 件、`test_thinkqe_eval.py` 6 件)。
+- **制限**: synthetic toy fixture (n=6) のため統計的推論はしない。fake adapter は Spotlight 内部 ranking を模擬せず latency 未測定。reasoning は stub (`real_reasoning=false`, tokens/cost 0) のみで実 LLM/reasoning 効果は未測定。実 host corpus 実行・held-out アクセスは行わず、#7/#8 の代替・完了扱いではない。
+
 ## 4. ベースライン対照表
 
 | 対照 | dev Hit@100 | sealed Hit@100 | 条件差の注意 |
@@ -284,6 +310,7 @@ regenerated, or rerun.
 9. MRR の観測順序不安定: 同一 hash・同一 snapshot の再測定で dev MRR が 0.875→0.575 (T3 時)、0.9→1.0 (T5 時) と変動した (Hit@100 は安定)。MRR tie-break は順序ノイズを含む。
 10. Java/PyTerrier 不可: doctor は `java.status: "unavailable"` (stub runtime)・PyTerrier 未検出と報告した。Terrier 経路は不可のため stdlib 参照系で代替し、scikit-learn 追加を見送った。
 11. 参照系の Judged@100 の低さ: BM25/TF-IDF の Judged@100 ≈ 0.05 のため、その Hit@100 1.0 には結論割引の警告が付く。
+12. ThinkQE-inspired 反復拡張 (§3.10): 完全 synthetic (n=6) の offline 評価のみで、実 host corpus / Robust04 では未実行。reasoning は決定論 stub (`real_reasoning=false`) で実 reasoning/LLM の証拠ではない (remote は clean skip で未測定)。base-first fusion は Hit@2/MRR を下げる可能性を示したが、toy fixture 上の記述的観察にすぎない。stub 結果を ThinkQE 論文や実 LLM 効果の再現として報告しない。
 
 ## 6. 再現手順 (第三者が追試できる粒度)
 
@@ -347,7 +374,7 @@ uv sync --extra eval --frozen && uv run pytest
 
 ## 8. 横断チェック (X-01–X-03 相当) の結果
 
-- X-01 テスト: 2026-12-16 時点 core `uv run pytest` → 142 passed + 3 skipped、eval extra → 145 passed。2026-12-20 の Robust04 追加後は core → 194 passed（`tests/test_robust04_heldout.py`・`tests/test_d2d_pilot.py`・`tests/test_optimize_cli.py` 等を含む）。既存 T0–T4 テストは全て通過 (破壊なし)。
+- X-01 テスト: 2026-12-16 時点 core `uv run pytest` → 142 passed + 3 skipped、eval extra → 145 passed。2026-12-20 の Robust04 追加後は core → 194 passed（`tests/test_robust04_heldout.py`・`tests/test_d2d_pilot.py`・`tests/test_optimize_cli.py` 等を含む）。2026-12-21 の ThinkQE-inspired 追加後は core → 239 passed + 3 skipped（既存 211 + `test_thinkqe.py` 22 + `test_thinkqe_eval.py` 6）。既存 T0–T4 テストは全て通過 (破壊なし)。`git diff --check` クリーン。
 - X-02 再現性 lint: optimizer ledger 43 行 (T3 39 + T4 4) の必須列・hash・判定を検証通過。probe ledger 87 行は privacy 検査通過 (行 shape は probe 固有)。sealed 実行回数は benchmark dir 1 + final dir 1 = 全体 2 (T3/T4 で新規なし)。主指標は凍結 manifest に固定。内部断定文 lint は全 `report.md`・本報告で検出なし。unjudged は `report-only` 運用であり、一律不適合扱いの混入なし (Judged@K 併記・0.5 未満警告)。Robust04 の 3 proposer ledger は各 5 行で privacy 検査通過。
 - X-03 privacy lint: 全 ledger 行の privacy 検査通過 (相対 relpath のみ)。新規 T5 ファイル (`results/final-2026-12-16/*`、export JSON/meta、record manifest) に private 内容・フルパス (home 等)・認証情報の混入なし。Robust04 成果物 (`results/robust04-d2d-dev-v1-*`、`results/robust04-heldout/one-shot.json`、manifest/config) に private document ID・coverage token・private path の混入なし。manifest 内の `/Volumes/SpotlightLab/benchmark` は T2 manifest と同じ指定 research-volume 根であり private ではない。
 - `uv run spotlight-lab doctor` → `ok: true`。`uv.lock` 不変 (`uv sync --frozen` 整合あり、依存追加なし)。
@@ -358,7 +385,8 @@ uv sync --extra eval --frozen && uv run pytest
 2. Robust04 D2D campaign は 100-input pilot の範囲で実施済み。全 eligible 15,940 文書・全 249 topics への拡張、Kaseifu 導出範囲の確認は別 campaign の課題として残る。
 3. 実 LLM q2d の測定 (API キー・no-body prompt 設計・provider client・cost-bearing campaign)。非飽和 split/corpus での G4 再訪 (auto=light から、dev/test 分離を維持)。
 4. MRR tie-break の順序ノイズに対する反復測定・分散記録の運用化。
-5. destination recommendation・cognitive load の評価は本研究の範囲外であり、別途設計が必要 (Kaseifu 側の利用条件は `documents/validated-strategy.md` §2–§3)。
+5. ThinkQE-inspired 反復拡張の実 reasoning model 測定: privacy-safe prompt transport と local model provider の承認・実装が必要 (現状 remote は clean skip で未測定)。実 host corpus / Robust04 での `thinkqe` campaign は別承認・新 config/output path が必要。`search_space.rewriter` は params を表現できないため、必要なら `rewriter_arms` 拡張を別 issue で検討する。
+6. destination recommendation・cognitive load の評価は本研究の範囲外であり、別途設計が必要 (Kaseifu 側の利用条件は `documents/validated-strategy.md` §2–§3)。
 
 ---
 

@@ -37,6 +37,7 @@ The project seeks an empirical model of observable behavior, not a claim to reco
 | TF-IDF term selection | Deterministic query-generation baseline using training-corpus statistics | Implemented in T2 baselines and T3 strategy search |
 | Pseudo-relevance feedback (RM3-inspired) | Expand queries using terms extracted from initial results | Implemented and contrasted in T4; adapted method, not a claim of exact RM3 equivalence |
 | Query2doc (Wang et al., 2023) | Generate context or pseudo-document text and derive Spotlight-compatible search terms | T4 stub path implemented and tested; real-LLM effectiveness has not been measured |
+| ThinkQE (Lei et al., 2025) | Iterative query expansion with a thinking -> expansion reasoning phase, feedback rounds, redundancy filter, accumulation and base retention | T5 (`issue #9`): implemented as the optional `thinkqe` rewriter with a mandatory reasoning layer (deterministic stub by default; remote provider skips cleanly and stays unmeasured); synthetic offline evaluation only, no host-corpus run yet |
 | DSPy MIPRO | Optimize prompts and examples using an external retrieval metric | Not implemented: conditional G4 was not met, so adoption was deferred |
 
 The default research loop uses deterministic evaluation. The agent proposes hypotheses; it does not grade its own experiments. Training a new language model is out of scope for the MVP.
@@ -203,6 +204,8 @@ spotlight-lab/
 │   ├── optimizer.py          # Trial orchestration and baseline optimizers
 │   ├── proposer.py           # Optional local/remote LLM proposer (+ stub)
 │   ├── rewriters.py          # PRF/query2doc-inspired expansion (Phase 4)
+│   ├── reasoning.py          # ThinkQE-inspired two-phase reasoning layer (T5)
+│   ├── thinkqe_eval.py       # Synthetic offline ThinkQE-inspired evaluation (T5)
 │   ├── robust04_heldout.py   # Privacy-safe one-shot Robust04 held-out scorer
 │   └── contrast.py           # Arm-contrast tables (Phase 4)
 ├── datasets/                # Preparation scripts, manifests, synthetic fixtures
@@ -242,7 +245,7 @@ The historical phase labels in early design notes differ from the task IDs used 
 - **T2 — Benchmark:** evaluator, baselines and fallback synthetic campaign implemented and run. The original T2 campaign used the fallback because Robust04 was not then available. Its separate Robust04 inventory, 249-topic policy, seed-42 D2D derivation, topic-connected 80/20 split and 100/100 scoped coverage are verified in `datasets/robust04_manifest.json`; the Robust04 D2D campaign is recorded in §3.6 of the research report.
 - **T3 — Research loop:** strategy validation, ledger, grid/random/stub search implemented and run on the fallback dev data and on the Robust04 D2D dev split (same 4-strategy space and budget; no LLM). Robust04 held-out one-shot results are in `results/robust04-heldout/one-shot.json`; no generalized superiority is claimed.
 - **T4 — Optimization contrasts:** PRF- and Query2doc-inspired comparisons implemented and run with the available stub path. DSPy/MIPRO was not implemented because its G4 entry condition was not met.
-- **T5 — Report and export:** report, validated fallback strategy export and final sealed evaluation implemented and recorded.
+- **T5 — Report and export:** report, validated fallback strategy export and final sealed evaluation implemented and recorded. The ThinkQE-inspired iterative rewriter (`thinkqe`) and mandatory reasoning layer (`issue #9`) were added afterwards as a backward-compatible v1 extension with a synthetic offline evaluation (`results/thinkqe-synthetic-eval-v1/`, `documents/plans/thinkqe-iterative-expansion.md`); real reasoning/LLM effects remain unmeasured and the host corpus was not run.
 
 **Not completed or not claimed:** full-corpus Robust04 evaluation beyond the 100-input D2D pilot, measured real-LLM rewriting, DSPy/MIPRO optimization, and downstream destination-recommendation or cognitive-load evaluation. These are data-scope, evidence, conditional-scope, or out-of-scope limitations—not missing implementation of the completed T0–T5 harness.
 

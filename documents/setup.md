@@ -334,3 +334,42 @@ The corpus, source manifest, qrels, and Spotlight index are read-only.
   budget (8) for baseline and candidate evaluation while leaving the base
   manifest's budget (1) unchanged. This correction has a regression test; no
   Robust04 scoring was rerun.
+
+## 11. ThinkQE-inspired synthetic evaluation (offline, issue #9)
+
+The ThinkQE-inspired iterative rewriter (`rewriter=thinkqe`) and its mandatory
+reasoning layer are covered by an offline, synthetic, aggregate-only
+evaluation. It never touches the host corpus, `mdfind`, Spotlight, the network,
+sealed splits, or held-out artifacts.
+
+```bash
+# Regenerate the aggregate-only synthetic report (deterministic)
+uv run python -m spotlight_lab.thinkqe_eval --out-dir results/thinkqe-synthetic-eval-v1
+
+# Targeted tests
+uv run pytest -q tests/test_thinkqe.py tests/test_thinkqe_eval.py
+uv run pytest -q
+```
+
+- Frozen protocol: `configs/thinkqe-synthetic-eval-v1.json` (fixture
+  `thinkqe-synthetic-v1`: 6 synthetic topics / 32 docs, seed 20261221; K=10;
+  primary Hit@10, secondary Hit@2 and MRR@10; denominator all 6 topics;
+  max_queries_per_topic=8; 11 arms and 8 ablations including reasoning on/off).
+- The fixture and the in-process deterministic matcher live in
+  `src/spotlight_lab/thinkqe_eval.py`. The fake adapter ranks by matched-term
+  count then relpath; latency is not measured and no Spotlight ranking claim
+  is made.
+- Reasoning uses the deterministic `stub-reasoning` provider
+  (`real_reasoning=false`, tokens/cost 0). It is never reported as real
+  reasoning evidence. The `remote` provider is opt-in only and currently
+  raises `LLMUnavailableError` (no approved privacy-safe transport), so the
+  optimizer records `discarded` / `llm-unavailable-skip` and reports the arm
+  as unmeasured.
+- Strategy usage: `{"rewriter": "thinkqe", "rewriter_params": {...}}` with
+  `query_mode` omitted defaults to `rewriter-branches` (requires
+  `max_queries >= base_branch + expansion_count`). `query_mode=term-chunks` is
+  available for `rewriter=none` with `max_queries >= 2`. Unsupported
+  combinations and budget excess are rejected by `compiler.validate_strategy`.
+- This synthetic evaluation does not authorize held-out evaluation or
+  production use and is not a substitute for the exhaustive work in issues
+  #7/#8.

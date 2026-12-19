@@ -1,0 +1,958 @@
+{
+  "ablations": [
+    {
+      "delta": 0.33333333333333337,
+      "delta_hit2": 0.0,
+      "delta_mrr_at_10": 0.11111111111111105,
+      "delta_percentage_points": 33.3333,
+      "name": "reasoning_on_off",
+      "note": "thinking -> expansion handoff on/off (stub provider, not real reasoning evidence)",
+      "off_arm": "thinkqe-r3-reasoning-off",
+      "off_hit2_rate": 0.3333333333333333,
+      "off_mrr_at_10": 0.4444444444444444,
+      "off_rate": 0.6666666666666666,
+      "on_arm": "thinkqe-r3-reasoning-on",
+      "on_hit2_rate": 0.3333333333333333,
+      "on_mrr_at_10": 0.5555555555555555,
+      "on_rate": 1.0,
+      "paired_primary": {
+        "baseline_only": 0,
+        "both": 4,
+        "candidate_only": 2,
+        "n_paired": 6,
+        "neither": 0,
+        "paired_delta": 0.3333333333333333
+      },
+      "paired_secondary_Hit@2": {
+        "baseline_only": 0,
+        "both": 2,
+        "candidate_only": 0,
+        "n_paired": 6,
+        "neither": 4,
+        "paired_delta": 0.0
+      },
+      "primary_metric": "Hit@10"
+    },
+    {
+      "delta": 0.33333333333333337,
+      "delta_hit2": 0.0,
+      "delta_mrr_at_10": 0.11111111111111105,
+      "delta_percentage_points": 33.3333,
+      "name": "redundancy_filter_on_off",
+      "note": "exclude documents used in prior rounds",
+      "off_arm": "thinkqe-r3-no-redundancy-filter",
+      "off_hit2_rate": 0.3333333333333333,
+      "off_mrr_at_10": 0.4444444444444444,
+      "off_rate": 0.6666666666666666,
+      "on_arm": "thinkqe-r3-reasoning-on",
+      "on_hit2_rate": 0.3333333333333333,
+      "on_mrr_at_10": 0.5555555555555555,
+      "on_rate": 1.0,
+      "paired_primary": {
+        "baseline_only": 0,
+        "both": 4,
+        "candidate_only": 2,
+        "n_paired": 6,
+        "neither": 0,
+        "paired_delta": 0.3333333333333333
+      },
+      "paired_secondary_Hit@2": {
+        "baseline_only": 0,
+        "both": 2,
+        "candidate_only": 0,
+        "n_paired": 6,
+        "neither": 4,
+        "paired_delta": 0.0
+      },
+      "primary_metric": "Hit@10"
+    },
+    {
+      "delta": 0.33333333333333337,
+      "delta_hit2": 0.0,
+      "delta_mrr_at_10": 0.11111111111111105,
+      "delta_percentage_points": 33.3333,
+      "name": "accumulate_on_off",
+      "note": "cross-round accumulation",
+      "off_arm": "thinkqe-r3-no-accumulate",
+      "off_hit2_rate": 0.3333333333333333,
+      "off_mrr_at_10": 0.4444444444444444,
+      "off_rate": 0.6666666666666666,
+      "on_arm": "thinkqe-r3-reasoning-on",
+      "on_hit2_rate": 0.3333333333333333,
+      "on_mrr_at_10": 0.5555555555555555,
+      "on_rate": 1.0,
+      "paired_primary": {
+        "baseline_only": 0,
+        "both": 4,
+        "candidate_only": 2,
+        "n_paired": 6,
+        "neither": 0,
+        "paired_delta": 0.3333333333333333
+      },
+      "paired_secondary_Hit@2": {
+        "baseline_only": 0,
+        "both": 2,
+        "candidate_only": 0,
+        "n_paired": 6,
+        "neither": 4,
+        "paired_delta": 0.0
+      },
+      "primary_metric": "Hit@10"
+    },
+    {
+      "delta": 0.33333333333333337,
+      "delta_hit2": 0.0,
+      "delta_mrr_at_10": 0.11111111111111105,
+      "delta_percentage_points": 33.3333,
+      "name": "rounds_3_vs_1",
+      "note": "multi-round feedback vs single round",
+      "off_arm": "thinkqe-r1",
+      "off_hit2_rate": 0.3333333333333333,
+      "off_mrr_at_10": 0.4444444444444444,
+      "off_rate": 0.6666666666666666,
+      "on_arm": "thinkqe-r3-reasoning-on",
+      "on_hit2_rate": 0.3333333333333333,
+      "on_mrr_at_10": 0.5555555555555555,
+      "on_rate": 1.0,
+      "paired_primary": {
+        "baseline_only": 0,
+        "both": 4,
+        "candidate_only": 2,
+        "n_paired": 6,
+        "neither": 0,
+        "paired_delta": 0.3333333333333333
+      },
+      "paired_secondary_Hit@2": {
+        "baseline_only": 0,
+        "both": 2,
+        "candidate_only": 0,
+        "n_paired": 6,
+        "neither": 4,
+        "paired_delta": 0.0
+      },
+      "primary_metric": "Hit@10"
+    },
+    {
+      "delta": 0.0,
+      "delta_hit2": 0.0,
+      "delta_mrr_at_10": 0.0,
+      "delta_percentage_points": 0.0,
+      "name": "expansion_count_1_vs_2",
+      "note": "multiple expansions per round with deterministic fusion",
+      "off_arm": "thinkqe-r3-expansions-2",
+      "off_hit2_rate": 0.3333333333333333,
+      "off_mrr_at_10": 0.5555555555555555,
+      "off_rate": 1.0,
+      "on_arm": "thinkqe-r3-reasoning-on",
+      "on_hit2_rate": 0.3333333333333333,
+      "on_mrr_at_10": 0.5555555555555555,
+      "on_rate": 1.0,
+      "paired_primary": {
+        "baseline_only": 0,
+        "both": 6,
+        "candidate_only": 0,
+        "n_paired": 6,
+        "neither": 0,
+        "paired_delta": 0.0
+      },
+      "paired_secondary_Hit@2": {
+        "baseline_only": 0,
+        "both": 2,
+        "candidate_only": 0,
+        "n_paired": 6,
+        "neither": 4,
+        "paired_delta": 0.0
+      },
+      "primary_metric": "Hit@10"
+    },
+    {
+      "delta": 0.0,
+      "delta_hit2": -0.6666666666666667,
+      "delta_mrr_at_10": -0.44444444444444453,
+      "delta_percentage_points": 0.0,
+      "name": "base_branch_on_off",
+      "note": "separate base query branch fused with expanded branch",
+      "off_arm": "thinkqe-r3-no-base-branch",
+      "off_hit2_rate": 1.0,
+      "off_mrr_at_10": 1.0,
+      "off_rate": 1.0,
+      "on_arm": "thinkqe-r3-reasoning-on",
+      "on_hit2_rate": 0.3333333333333333,
+      "on_mrr_at_10": 0.5555555555555555,
+      "on_rate": 1.0,
+      "paired_primary": {
+        "baseline_only": 0,
+        "both": 6,
+        "candidate_only": 0,
+        "n_paired": 6,
+        "neither": 0,
+        "paired_delta": 0.0
+      },
+      "paired_secondary_Hit@2": {
+        "baseline_only": 4,
+        "both": 2,
+        "candidate_only": 0,
+        "n_paired": 6,
+        "neither": 0,
+        "paired_delta": -0.6666666666666666
+      },
+      "primary_metric": "Hit@10"
+    },
+    {
+      "delta": 0.0,
+      "delta_hit2": -0.6666666666666667,
+      "delta_mrr_at_10": -0.44444444444444453,
+      "delta_percentage_points": 0.0,
+      "name": "branch_order_base_vs_expanded_first",
+      "note": "base-first vs expanded-first fusion order",
+      "off_arm": "thinkqe-r3-expanded-first",
+      "off_hit2_rate": 1.0,
+      "off_mrr_at_10": 1.0,
+      "off_rate": 1.0,
+      "on_arm": "thinkqe-r3-reasoning-on",
+      "on_hit2_rate": 0.3333333333333333,
+      "on_mrr_at_10": 0.5555555555555555,
+      "on_rate": 1.0,
+      "paired_primary": {
+        "baseline_only": 0,
+        "both": 6,
+        "candidate_only": 0,
+        "n_paired": 6,
+        "neither": 0,
+        "paired_delta": 0.0
+      },
+      "paired_secondary_Hit@2": {
+        "baseline_only": 4,
+        "both": 2,
+        "candidate_only": 0,
+        "n_paired": 6,
+        "neither": 0,
+        "paired_delta": -0.6666666666666666
+      },
+      "primary_metric": "Hit@10"
+    },
+    {
+      "delta": 0.0,
+      "delta_hit2": 0.0,
+      "delta_mrr_at_10": 0.0,
+      "delta_percentage_points": 0.0,
+      "name": "keep_base_on_off",
+      "note": "base terms retained inside the expanded branch",
+      "off_arm": "thinkqe-r3-no-keep-base",
+      "off_hit2_rate": 0.3333333333333333,
+      "off_mrr_at_10": 0.5555555555555555,
+      "off_rate": 1.0,
+      "on_arm": "thinkqe-r3-reasoning-on",
+      "on_hit2_rate": 0.3333333333333333,
+      "on_mrr_at_10": 0.5555555555555555,
+      "on_rate": 1.0,
+      "paired_primary": {
+        "baseline_only": 0,
+        "both": 6,
+        "candidate_only": 0,
+        "n_paired": 6,
+        "neither": 0,
+        "paired_delta": 0.0
+      },
+      "paired_secondary_Hit@2": {
+        "baseline_only": 0,
+        "both": 2,
+        "candidate_only": 0,
+        "n_paired": 6,
+        "neither": 4,
+        "paired_delta": 0.0
+      },
+      "primary_metric": "Hit@10"
+    }
+  ],
+  "arms": [
+    {
+      "arm": "baseline-none",
+      "family": "baseline",
+      "metrics": {
+        "Hit@10": {
+          "aggregate_rate": 0.3333333333333333,
+          "hits": 2,
+          "n": 6,
+          "rate": 0.3333333333333333
+        },
+        "Hit@2": {
+          "aggregate_rate": 0.3333333333333333,
+          "hits": 2,
+          "n": 6,
+          "rate": 0.3333333333333333
+        },
+        "MRR@10": 0.3333333333333333
+      },
+      "n_error_topics": 0,
+      "n_excluded_or_disqualified": 0,
+      "n_scored": 6,
+      "note": "base strategy, no rewriter, single query",
+      "num_queries": {
+        "max": 1,
+        "mean": 1.0,
+        "min": 1
+      },
+      "paired_vs_baseline": null,
+      "reasoning": null,
+      "rewriter": "none",
+      "strategy_hash": "98ac8f7bc75aecd2",
+      "within_budget": true
+    },
+    {
+      "arm": "prf-single-round",
+      "family": "existing-rewriter",
+      "metrics": {
+        "Hit@10": {
+          "aggregate_rate": 0.6666666666666666,
+          "hits": 4,
+          "n": 6,
+          "rate": 0.6666666666666666
+        },
+        "Hit@2": {
+          "aggregate_rate": 0.3333333333333333,
+          "hits": 2,
+          "n": 6,
+          "rate": 0.3333333333333333
+        },
+        "MRR@10": 0.4444444444444444
+      },
+      "n_error_topics": 0,
+      "n_excluded_or_disqualified": 0,
+      "n_scored": 6,
+      "note": "existing single-round PRF-inspired feedback expansion (adaptive contrast)",
+      "num_queries": {
+        "max": 2,
+        "mean": 2.0,
+        "min": 2
+      },
+      "paired_vs_baseline": {
+        "Hit@10": {
+          "baseline_only": 0,
+          "both": 2,
+          "candidate_only": 2,
+          "n_paired": 6,
+          "neither": 2,
+          "paired_delta": 0.3333333333333333
+        },
+        "Hit@2": {
+          "baseline_only": 0,
+          "both": 2,
+          "candidate_only": 0,
+          "n_paired": 6,
+          "neither": 4,
+          "paired_delta": 0.0
+        },
+        "baseline_arm": "baseline-none"
+      },
+      "reasoning": null,
+      "rewriter": "prf",
+      "strategy_hash": "f1bcf7be39fa841f",
+      "within_budget": true
+    },
+    {
+      "arm": "thinkqe-r3-reasoning-on",
+      "family": "thinkqe",
+      "metrics": {
+        "Hit@10": {
+          "aggregate_rate": 1.0,
+          "hits": 6,
+          "n": 6,
+          "rate": 1.0
+        },
+        "Hit@2": {
+          "aggregate_rate": 0.3333333333333333,
+          "hits": 2,
+          "n": 6,
+          "rate": 0.3333333333333333
+        },
+        "MRR@10": 0.5555555555555555
+      },
+      "n_error_topics": 0,
+      "n_excluded_or_disqualified": 0,
+      "n_scored": 6,
+      "note": "canonical ThinkQE-inspired arm: 3 rounds, D=2, E=1, redundancy filter, accumulation, base branch + expanded branch (base-first), reasoning on (stub provider, labelled stub-reasoning)",
+      "num_queries": {
+        "max": 4,
+        "mean": 3.6666666666666665,
+        "min": 3
+      },
+      "paired_vs_baseline": {
+        "Hit@10": {
+          "baseline_only": 0,
+          "both": 2,
+          "candidate_only": 4,
+          "n_paired": 6,
+          "neither": 0,
+          "paired_delta": 0.6666666666666666
+        },
+        "Hit@2": {
+          "baseline_only": 0,
+          "both": 2,
+          "candidate_only": 0,
+          "n_paired": 6,
+          "neither": 4,
+          "paired_delta": 0.0
+        },
+        "baseline_arm": "baseline-none"
+      },
+      "reasoning": {
+        "cost": 0.0,
+        "measured": true,
+        "model": "stub-reasoning",
+        "model_version": "1.0",
+        "n_topics": 6,
+        "prompt_hash": "a79bc35ec195cbe2",
+        "provider": "stub",
+        "real_reasoning": false,
+        "reasoning_enabled": true,
+        "rounds_per_topic": 3,
+        "tokens": 0
+      },
+      "rewriter": "thinkqe",
+      "strategy_hash": "661de024e0f6a6f8",
+      "within_budget": true
+    },
+    {
+      "arm": "thinkqe-r3-reasoning-off",
+      "family": "thinkqe-ablation",
+      "metrics": {
+        "Hit@10": {
+          "aggregate_rate": 0.6666666666666666,
+          "hits": 4,
+          "n": 6,
+          "rate": 0.6666666666666666
+        },
+        "Hit@2": {
+          "aggregate_rate": 0.3333333333333333,
+          "hits": 2,
+          "n": 6,
+          "rate": 0.3333333333333333
+        },
+        "MRR@10": 0.4444444444444444
+      },
+      "n_error_topics": 0,
+      "n_excluded_or_disqualified": 0,
+      "n_scored": 6,
+      "note": "reasoning off ablation: same arm with the thinking phase bypassed",
+      "num_queries": {
+        "max": 4,
+        "mean": 3.0,
+        "min": 2
+      },
+      "paired_vs_baseline": {
+        "Hit@10": {
+          "baseline_only": 0,
+          "both": 2,
+          "candidate_only": 2,
+          "n_paired": 6,
+          "neither": 2,
+          "paired_delta": 0.3333333333333333
+        },
+        "Hit@2": {
+          "baseline_only": 0,
+          "both": 2,
+          "candidate_only": 0,
+          "n_paired": 6,
+          "neither": 4,
+          "paired_delta": 0.0
+        },
+        "baseline_arm": "baseline-none"
+      },
+      "reasoning": {
+        "cost": 0.0,
+        "measured": true,
+        "model": "ablation",
+        "model_version": "ablation",
+        "n_topics": 6,
+        "prompt_hash": "06ae8ef4304b280a",
+        "provider": "ablation",
+        "real_reasoning": false,
+        "reasoning_enabled": false,
+        "rounds_per_topic": 3,
+        "tokens": 0
+      },
+      "rewriter": "thinkqe",
+      "strategy_hash": "928037c467e7e473",
+      "within_budget": true
+    },
+    {
+      "arm": "thinkqe-r3-no-redundancy-filter",
+      "family": "thinkqe-ablation",
+      "metrics": {
+        "Hit@10": {
+          "aggregate_rate": 0.6666666666666666,
+          "hits": 4,
+          "n": 6,
+          "rate": 0.6666666666666666
+        },
+        "Hit@2": {
+          "aggregate_rate": 0.3333333333333333,
+          "hits": 2,
+          "n": 6,
+          "rate": 0.3333333333333333
+        },
+        "MRR@10": 0.4444444444444444
+      },
+      "n_error_topics": 0,
+      "n_excluded_or_disqualified": 0,
+      "n_scored": 6,
+      "note": "redundancy filter off",
+      "num_queries": {
+        "max": 4,
+        "mean": 3.0,
+        "min": 2
+      },
+      "paired_vs_baseline": {
+        "Hit@10": {
+          "baseline_only": 0,
+          "both": 2,
+          "candidate_only": 2,
+          "n_paired": 6,
+          "neither": 2,
+          "paired_delta": 0.3333333333333333
+        },
+        "Hit@2": {
+          "baseline_only": 0,
+          "both": 2,
+          "candidate_only": 0,
+          "n_paired": 6,
+          "neither": 4,
+          "paired_delta": 0.0
+        },
+        "baseline_arm": "baseline-none"
+      },
+      "reasoning": {
+        "cost": 0.0,
+        "measured": true,
+        "model": "stub-reasoning",
+        "model_version": "1.0",
+        "n_topics": 6,
+        "prompt_hash": "a79bc35ec195cbe2",
+        "provider": "stub",
+        "real_reasoning": false,
+        "reasoning_enabled": true,
+        "rounds_per_topic": 3,
+        "tokens": 0
+      },
+      "rewriter": "thinkqe",
+      "strategy_hash": "a9eb7269be12f8a7",
+      "within_budget": true
+    },
+    {
+      "arm": "thinkqe-r3-no-accumulate",
+      "family": "thinkqe-ablation",
+      "metrics": {
+        "Hit@10": {
+          "aggregate_rate": 0.6666666666666666,
+          "hits": 4,
+          "n": 6,
+          "rate": 0.6666666666666666
+        },
+        "Hit@2": {
+          "aggregate_rate": 0.3333333333333333,
+          "hits": 2,
+          "n": 6,
+          "rate": 0.3333333333333333
+        },
+        "MRR@10": 0.4444444444444444
+      },
+      "n_error_topics": 0,
+      "n_excluded_or_disqualified": 0,
+      "n_scored": 6,
+      "note": "cross-round accumulation off (latest round terms only)",
+      "num_queries": {
+        "max": 4,
+        "mean": 3.6666666666666665,
+        "min": 3
+      },
+      "paired_vs_baseline": {
+        "Hit@10": {
+          "baseline_only": 0,
+          "both": 2,
+          "candidate_only": 2,
+          "n_paired": 6,
+          "neither": 2,
+          "paired_delta": 0.3333333333333333
+        },
+        "Hit@2": {
+          "baseline_only": 0,
+          "both": 2,
+          "candidate_only": 0,
+          "n_paired": 6,
+          "neither": 4,
+          "paired_delta": 0.0
+        },
+        "baseline_arm": "baseline-none"
+      },
+      "reasoning": {
+        "cost": 0.0,
+        "measured": true,
+        "model": "stub-reasoning",
+        "model_version": "1.0",
+        "n_topics": 6,
+        "prompt_hash": "a79bc35ec195cbe2",
+        "provider": "stub",
+        "real_reasoning": false,
+        "reasoning_enabled": true,
+        "rounds_per_topic": 3,
+        "tokens": 0
+      },
+      "rewriter": "thinkqe",
+      "strategy_hash": "b89cf537c60ada88",
+      "within_budget": true
+    },
+    {
+      "arm": "thinkqe-r1",
+      "family": "thinkqe-ablation",
+      "metrics": {
+        "Hit@10": {
+          "aggregate_rate": 0.6666666666666666,
+          "hits": 4,
+          "n": 6,
+          "rate": 0.6666666666666666
+        },
+        "Hit@2": {
+          "aggregate_rate": 0.3333333333333333,
+          "hits": 2,
+          "n": 6,
+          "rate": 0.3333333333333333
+        },
+        "MRR@10": 0.4444444444444444
+      },
+      "n_error_topics": 0,
+      "n_excluded_or_disqualified": 0,
+      "n_scored": 6,
+      "note": "single feedback round (rounds 3 -> 1)",
+      "num_queries": {
+        "max": 2,
+        "mean": 2.0,
+        "min": 2
+      },
+      "paired_vs_baseline": {
+        "Hit@10": {
+          "baseline_only": 0,
+          "both": 2,
+          "candidate_only": 2,
+          "n_paired": 6,
+          "neither": 2,
+          "paired_delta": 0.3333333333333333
+        },
+        "Hit@2": {
+          "baseline_only": 0,
+          "both": 2,
+          "candidate_only": 0,
+          "n_paired": 6,
+          "neither": 4,
+          "paired_delta": 0.0
+        },
+        "baseline_arm": "baseline-none"
+      },
+      "reasoning": {
+        "cost": 0.0,
+        "measured": true,
+        "model": "stub-reasoning",
+        "model_version": "1.0",
+        "n_topics": 6,
+        "prompt_hash": "a79bc35ec195cbe2",
+        "provider": "stub",
+        "real_reasoning": false,
+        "reasoning_enabled": true,
+        "rounds_per_topic": 1,
+        "tokens": 0
+      },
+      "rewriter": "thinkqe",
+      "strategy_hash": "a7bb99935a088082",
+      "within_budget": true
+    },
+    {
+      "arm": "thinkqe-r3-expansions-2",
+      "family": "thinkqe-ablation",
+      "metrics": {
+        "Hit@10": {
+          "aggregate_rate": 1.0,
+          "hits": 6,
+          "n": 6,
+          "rate": 1.0
+        },
+        "Hit@2": {
+          "aggregate_rate": 0.3333333333333333,
+          "hits": 2,
+          "n": 6,
+          "rate": 0.3333333333333333
+        },
+        "MRR@10": 0.5555555555555555
+      },
+      "n_error_topics": 0,
+      "n_excluded_or_disqualified": 0,
+      "n_scored": 6,
+      "note": "two expansions per round (expansion_count 2) with deterministic fusion",
+      "num_queries": {
+        "max": 5,
+        "mean": 5.0,
+        "min": 5
+      },
+      "paired_vs_baseline": {
+        "Hit@10": {
+          "baseline_only": 0,
+          "both": 2,
+          "candidate_only": 4,
+          "n_paired": 6,
+          "neither": 0,
+          "paired_delta": 0.6666666666666666
+        },
+        "Hit@2": {
+          "baseline_only": 0,
+          "both": 2,
+          "candidate_only": 0,
+          "n_paired": 6,
+          "neither": 4,
+          "paired_delta": 0.0
+        },
+        "baseline_arm": "baseline-none"
+      },
+      "reasoning": {
+        "cost": 0.0,
+        "measured": true,
+        "model": "stub-reasoning",
+        "model_version": "1.0",
+        "n_topics": 6,
+        "prompt_hash": "a79bc35ec195cbe2",
+        "provider": "stub",
+        "real_reasoning": false,
+        "reasoning_enabled": true,
+        "rounds_per_topic": 3,
+        "tokens": 0
+      },
+      "rewriter": "thinkqe",
+      "strategy_hash": "54833e31bb61df18",
+      "within_budget": true
+    },
+    {
+      "arm": "thinkqe-r3-no-base-branch",
+      "family": "thinkqe-ablation",
+      "metrics": {
+        "Hit@10": {
+          "aggregate_rate": 1.0,
+          "hits": 6,
+          "n": 6,
+          "rate": 1.0
+        },
+        "Hit@2": {
+          "aggregate_rate": 1.0,
+          "hits": 6,
+          "n": 6,
+          "rate": 1.0
+        },
+        "MRR@10": 1.0
+      },
+      "n_error_topics": 0,
+      "n_excluded_or_disqualified": 0,
+      "n_scored": 6,
+      "note": "expanded branch only (no separate base branch, max_queries 1)",
+      "num_queries": {
+        "max": 4,
+        "mean": 3.6666666666666665,
+        "min": 3
+      },
+      "paired_vs_baseline": {
+        "Hit@10": {
+          "baseline_only": 0,
+          "both": 2,
+          "candidate_only": 4,
+          "n_paired": 6,
+          "neither": 0,
+          "paired_delta": 0.6666666666666666
+        },
+        "Hit@2": {
+          "baseline_only": 0,
+          "both": 2,
+          "candidate_only": 4,
+          "n_paired": 6,
+          "neither": 0,
+          "paired_delta": 0.6666666666666666
+        },
+        "baseline_arm": "baseline-none"
+      },
+      "reasoning": {
+        "cost": 0.0,
+        "measured": true,
+        "model": "stub-reasoning",
+        "model_version": "1.0",
+        "n_topics": 6,
+        "prompt_hash": "a79bc35ec195cbe2",
+        "provider": "stub",
+        "real_reasoning": false,
+        "reasoning_enabled": true,
+        "rounds_per_topic": 3,
+        "tokens": 0
+      },
+      "rewriter": "thinkqe",
+      "strategy_hash": "80eb9dd61ce1bddb",
+      "within_budget": true
+    },
+    {
+      "arm": "thinkqe-r3-expanded-first",
+      "family": "thinkqe-ablation",
+      "metrics": {
+        "Hit@10": {
+          "aggregate_rate": 1.0,
+          "hits": 6,
+          "n": 6,
+          "rate": 1.0
+        },
+        "Hit@2": {
+          "aggregate_rate": 1.0,
+          "hits": 6,
+          "n": 6,
+          "rate": 1.0
+        },
+        "MRR@10": 1.0
+      },
+      "n_error_topics": 0,
+      "n_excluded_or_disqualified": 0,
+      "n_scored": 6,
+      "note": "branch order expanded-first instead of base-first",
+      "num_queries": {
+        "max": 4,
+        "mean": 3.6666666666666665,
+        "min": 3
+      },
+      "paired_vs_baseline": {
+        "Hit@10": {
+          "baseline_only": 0,
+          "both": 2,
+          "candidate_only": 4,
+          "n_paired": 6,
+          "neither": 0,
+          "paired_delta": 0.6666666666666666
+        },
+        "Hit@2": {
+          "baseline_only": 0,
+          "both": 2,
+          "candidate_only": 4,
+          "n_paired": 6,
+          "neither": 0,
+          "paired_delta": 0.6666666666666666
+        },
+        "baseline_arm": "baseline-none"
+      },
+      "reasoning": {
+        "cost": 0.0,
+        "measured": true,
+        "model": "stub-reasoning",
+        "model_version": "1.0",
+        "n_topics": 6,
+        "prompt_hash": "a79bc35ec195cbe2",
+        "provider": "stub",
+        "real_reasoning": false,
+        "reasoning_enabled": true,
+        "rounds_per_topic": 3,
+        "tokens": 0
+      },
+      "rewriter": "thinkqe",
+      "strategy_hash": "63e08c766a7e137c",
+      "within_budget": true
+    },
+    {
+      "arm": "thinkqe-r3-no-keep-base",
+      "family": "thinkqe-ablation",
+      "metrics": {
+        "Hit@10": {
+          "aggregate_rate": 1.0,
+          "hits": 6,
+          "n": 6,
+          "rate": 1.0
+        },
+        "Hit@2": {
+          "aggregate_rate": 0.3333333333333333,
+          "hits": 2,
+          "n": 6,
+          "rate": 0.3333333333333333
+        },
+        "MRR@10": 0.5555555555555555
+      },
+      "n_error_topics": 0,
+      "n_excluded_or_disqualified": 0,
+      "n_scored": 6,
+      "note": "base terms not retained inside the expanded branch (keep_base=false)",
+      "num_queries": {
+        "max": 4,
+        "mean": 3.6666666666666665,
+        "min": 3
+      },
+      "paired_vs_baseline": {
+        "Hit@10": {
+          "baseline_only": 0,
+          "both": 2,
+          "candidate_only": 4,
+          "n_paired": 6,
+          "neither": 0,
+          "paired_delta": 0.6666666666666666
+        },
+        "Hit@2": {
+          "baseline_only": 0,
+          "both": 2,
+          "candidate_only": 0,
+          "n_paired": 6,
+          "neither": 4,
+          "paired_delta": 0.0
+        },
+        "baseline_arm": "baseline-none"
+      },
+      "reasoning": {
+        "cost": 0.0,
+        "measured": true,
+        "model": "stub-reasoning",
+        "model_version": "1.0",
+        "n_topics": 6,
+        "prompt_hash": "a79bc35ec195cbe2",
+        "provider": "stub",
+        "real_reasoning": false,
+        "reasoning_enabled": true,
+        "rounds_per_topic": 3,
+        "tokens": 0
+      },
+      "rewriter": "thinkqe",
+      "strategy_hash": "e7d7143925fef9c4",
+      "within_budget": true
+    }
+  ],
+  "campaign": "thinkqe-synthetic-eval-v1",
+  "fixture": {
+    "n_docs": 32,
+    "n_topics": 6,
+    "seed": 20261221,
+    "synthetic": true,
+    "version": "thinkqe-synthetic-v1"
+  },
+  "limitations": [
+    "Synthetic 6-topic / ~32-document fixture: toy scale; no statistical inference from n=6; no external validity claim.",
+    "The synthetic fake adapter ranks by matched-term count then relpath, not by Spotlight's internal ranking; latency is not measured.",
+    "Reasoning uses the deterministic stub-reasoning provider (labelled real_reasoning=false); real-LLM/reasoning effects are unmeasured.",
+    "Hit@10 is reachability on a small fixture where a topic has at most 6 docs; Hit@2 is fusion-order sensitive and reported only as a secondary descriptive metric.",
+    "Excluded/unscored inputs exceed none by construction; denominators are always n=6 synthetic topics.",
+    "This evaluation is not a substitute for issues #7/#8 exhaustive work and does not authorize held-out evaluation or production use."
+  ],
+  "privacy": "Aggregate-only reporting over a synthetic in-repo fixture. No real corpus content, topic/document IDs, paths, query text, models, or raw retrieval output is used or persisted. No private data leaves the host; no network calls are made.",
+  "protocol": {
+    "adapter": "in-process synthetic predicate matcher (substring over filename/body, ordered by matched-term count then relpath); never calls mdfind/Spotlight",
+    "baseline_arm": "baseline-none",
+    "denominator": "all synthetic topics (n=6); excluded/unscored inputs are counted, never treated as misses",
+    "fusion": "concat-dedup-first",
+    "hit_cutoffs": [
+      2,
+      10
+    ],
+    "k": 10,
+    "latency": "not measured: deterministic in-process fake adapter (zero Spotlight/network latency; latency differences are not claimed)",
+    "max_queries_per_topic": 8,
+    "primary_metric": "Hit@10",
+    "secondary_metrics": [
+      "Hit@2",
+      "MRR@10"
+    ],
+    "selection": "descriptive paired contrasts only; no arm selection, no sealed/held-out evaluation",
+    "split": "synthetic-dev-only fixture (no held-out split)"
+  }
+}

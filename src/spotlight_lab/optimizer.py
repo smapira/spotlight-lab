@@ -134,6 +134,255 @@ def _search_once(search_fn, root_path, query: str) -> tuple:
     return rels, latency
 
 
+def _execute_thinkqe_topic(
+    *,
+    normalized: dict,
+    base_terms: list[str],
+    source: str,
+    corpus_texts,
+    idf: dict,
+    search_call,
+    reasoning_provider,
+) -> dict:
+    """Run the ThinkQE-inspired iterative rewriter for one topic.
+
+    Deterministic multi-round loop (architecture D22-D24):
+
+    1. Round 1 searches the base query; each following round searches
+       base (+ accumulated expansions, per ``keep_base``/``accumulate``).
+    2. Up to ``feedback_docs`` accessible documents are selected from the
+       observed result order (self always excluded; prior-round used
+       documents excluded when ``redundancy_filter`` is enabled).
+    3. Thinking phase: the reasoning provider returns a bounded structured
+       analysis (concepts, ambiguities, alternative interpretations, missed
+       facets, proposed terms) over anonymous bounded excerpts.
+    4. Expansion phase: ``derive_expansion_terms`` turns the analysis plus
+       feedback evidence into E*C novel terms; they are split into C
+       deterministic variants and accumulated (or replacing) up to the
+       compiler term cap.
+    5. Final branches: optional base branch + expansion variant branches
+       (``rewriter-branches``) or one final accumulated query (``single``),
+       ordered by ``branch_order``; the optimizer fuses the branch rankings
+       with the existing ``concat-dedup-first`` rule.
+
+    Returns diagnostics plus every executed search count/latency; identical
+    compiled queries are reused within the topic (no duplicate adapter
+    call). Every executed search is counted in ``num_queries`` and uses a
+    round/feedback-specific cache phase + state.
+    """
+    from . import compiler as compiler_mod
+    from . import reasoning as reasoning_mod
+    from . import rewriters as rewriters_mod
+
+    params = normalized["rewriter_params"]
+    rounds = int(params["rounds"])
+    want_docs = int(params["feedback_docs"])
+    expansion_per_round = int(params["expansion_terms"])
+    expansion_count = int(params["expansion_count"])
+    redundancy_filter = bool(params["redundancy_filter"])
+    accumulate = bool(params["accumulate"])
+    keep_base = bool(params["keep_base"])
+    base_branch = bool(params["base_branch"])
+    branch_order = params["branch_order"]
+    reasoning_enabled = bool(params["reasoning"])
+    query_mode = normalized["query_mode"]
+    texts = corpus_texts or {}
+    total_term_cap = rewriters_mod.TOTAL_TERM_CAP
+
+    accumulated: list[str] = []
+    used_docs: list[str] = []
+    feedback_docs_all: list[str] = []
+    all_new_terms: list[str] = []
+    round_diags: list[dict] = []
+    prior_accumulated: list[str] = []
+    final_variants: list[list[str]] = []
+    memo: dict = {}
+    n_searches = 0
+    search_latency = 0.0
+    tokens_total = 0
+    cost_total = 0.0
+    reasoning_meta: dict | None = None
+
+    def run_query(query: str, phase: str, state: dict):
+        nonlocal n_searches, search_latency
+        if query in memo:
+            return memo[query]
+        rels, latency = search_call(query, phase, state)
+        n_searches += 1
+        search_latency += float(latency or 0.0)
+        memo[query] = rels
+        return rels
+
+    for round_index in range(1, rounds + 1):
+        if round_index == 1:
+            current_terms = list(base_terms)
+        else:
+            current_terms = rewriters_mod.compose_query_terms(
+                base_terms, accumulated, keep_base=keep_base,
+                limit=total_term_cap)
+            if not current_terms:
+                current_terms = list(base_terms)
+        strategy_for_terms = dict(
+            normalized, max_terms=max(1, len(current_terms)))
+        (round_query,) = compiler_mod.compile_strategy(
+            strategy_for_terms, current_terms)
+        state = {
+            "round": round_index,
+            "used_docs": sorted(used_docs),
+            "current_terms": list(current_terms),
+            "accumulated_terms": list(accumulated),
+        }
+        rels = run_query(round_query, f"thinkqe-round-{round_index}", state)
+        selected = rewriters_mod.select_feedback_docs(
+            rels, source=source, corpus_texts=texts,
+            used_docs=used_docs, feedback_docs=want_docs,
+            redundancy_filter=redundancy_filter)
+        for rel in selected:
+            if rel not in used_docs:
+                used_docs.append(rel)
+            if rel not in feedback_docs_all:
+                feedback_docs_all.append(rel)
+        bodies = [texts[rel] for rel in selected]
+        if reasoning_enabled:
+            excerpts = [reasoning_mod.bounded_excerpt(body) for body in bodies]
+            request = reasoning_mod.build_reasoning_request(
+                round_index=round_index, query_terms=current_terms,
+                feedback_excerpts=excerpts,
+                max_terms=int(normalized["max_terms"]))
+            raw_analysis = reasoning_provider.analyze(request)
+            analysis = reasoning_mod.normalize_analysis(
+                raw_analysis,
+                default_provider=getattr(reasoning_provider, "name", "unknown"),
+                default_model=getattr(reasoning_provider, "model", "unknown"),
+                default_model_version=getattr(
+                    reasoning_provider, "model_version", "unknown"),
+                default_real_reasoning=bool(
+                    getattr(reasoning_provider, "real_reasoning", False)),
+                request_digest_value=reasoning_mod.request_digest(request))
+        else:
+            analysis = reasoning_mod.empty_analysis()
+        tokens_total += int(analysis.get("tokens", 0))
+        cost_total += float(analysis.get("cost", 0.0))
+        reasoning_meta = {
+            "provider": analysis["provider"],
+            "model": analysis["model"],
+            "model_version": analysis["model_version"],
+            "real_reasoning": bool(analysis["real_reasoning"]),
+            "prompt_hash": analysis["prompt_hash"],
+        }
+        candidates = reasoning_mod.derive_expansion_terms(
+            analysis, current_terms=current_terms,
+            feedback_bodies=bodies, idf=idf,
+            n_terms=expansion_per_round * expansion_count,
+            reasoning_enabled=reasoning_enabled)
+        variants = rewriters_mod.split_expansion_variants(
+            candidates, expansion_per_round, expansion_count)
+        new_terms = rewriters_mod.flatten_variants(variants)
+        prior_accumulated = list(accumulated)
+        capacity = total_term_cap - (len(base_terms) if keep_base else 0)
+        accumulated = rewriters_mod.update_accumulated(
+            accumulated, new_terms, accumulate=accumulate, capacity=capacity)
+        final_variants = variants
+        for term in new_terms:
+            if term not in all_new_terms:
+                all_new_terms.append(term)
+        round_diags.append({
+            "round": round_index,
+            "query_terms": list(current_terms),
+            "feedback_docs": list(selected),
+            "feedback_docs_count": len(selected),
+            "reasoning": {
+                "provider": analysis["provider"],
+                "model": analysis["model"],
+                "model_version": analysis["model_version"],
+                "real_reasoning": bool(analysis["real_reasoning"]),
+                "prompt_hash": analysis["prompt_hash"],
+                "request_digest": analysis["request_digest"],
+                "analysis_digest": analysis["analysis_digest"],
+                "counts": dict(analysis["counts"]),
+                "tokens": int(analysis["tokens"]),
+                "cost": float(analysis["cost"]),
+                "malformed": bool(analysis.get("malformed", False)),
+            },
+            "variants": [list(variant) for variant in variants],
+            "new_terms": list(new_terms),
+            "accumulated_terms": list(accumulated),
+        })
+
+    final_terms = rewriters_mod.compose_query_terms(
+        base_terms, accumulated, keep_base=keep_base, limit=total_term_cap)
+    if not final_terms:
+        final_terms = list(base_terms)
+    if query_mode == "rewriter-branches":
+        expanded_branches: list[list[str]] = []
+        if final_variants:
+            context = list(prior_accumulated) if accumulate else []
+            for variant in final_variants:
+                terms = rewriters_mod.compose_query_terms(
+                    base_terms, context + variant, keep_base=keep_base,
+                    limit=total_term_cap)
+                if not terms:
+                    terms = list(base_terms)
+                expanded_branches.append(terms)
+        if not expanded_branches:
+            expanded_branches = [list(final_terms)]
+        if base_branch:
+            if branch_order == "expanded-first":
+                branch_vectors = expanded_branches + [list(base_terms)]
+            else:
+                branch_vectors = [list(base_terms)] + expanded_branches
+        else:
+            branch_vectors = expanded_branches
+        compiled = compiler_mod.compile_strategy_branches(
+            normalized, branch_vectors)
+    else:
+        branch_vectors = [list(final_terms)]
+        strategy_for_final = dict(
+            normalized, max_terms=max(1, len(final_terms)))
+        compiled = compiler_mod.compile_strategy(
+            strategy_for_final, final_terms)
+    branch_rankings: list = []
+    final_analysis_digest = (round_diags[-1]["reasoning"]["analysis_digest"]
+                             if round_diags else "")
+    for index, query in enumerate(compiled):
+        state = {
+            "round": rounds,
+            "branch_index": index,
+            "branch_count": len(compiled),
+            "accumulated_terms": list(accumulated),
+            "used_docs": sorted(used_docs),
+            "analysis_digest": final_analysis_digest,
+        }
+        branch_rankings.append(run_query(query, "thinkqe-final", state))
+    reasoning_summary = {
+        "enabled": reasoning_enabled,
+        "provider": reasoning_meta["provider"] if reasoning_meta else "unknown",
+        "model": reasoning_meta["model"] if reasoning_meta else "unknown",
+        "model_version": (reasoning_meta["model_version"]
+                          if reasoning_meta else "unknown"),
+        "real_reasoning": bool(reasoning_meta["real_reasoning"]
+                               if reasoning_meta else False),
+        "prompt_hash": reasoning_meta["prompt_hash"] if reasoning_meta else "",
+        "tokens": tokens_total,
+        "cost": cost_total,
+        "rounds_per_topic": rounds,
+    }
+    return {
+        "expansion_terms": list(accumulated),
+        "all_new_terms": list(all_new_terms),
+        "final_terms": list(final_terms),
+        "feedback_docs": list(feedback_docs_all),
+        "num_queries": n_searches,
+        "search_latency": search_latency,
+        "compiled": list(compiled),
+        "branch_vectors": branch_vectors,
+        "branch_rankings": branch_rankings,
+        "rounds": round_diags,
+        "reasoning": reasoning_summary,
+        "query_mode": query_mode,
+    }
+
+
 def _execute_strategy(
     strategy: dict,
     *,
@@ -144,6 +393,8 @@ def _execute_strategy(
     k: int,
     idf: dict | None = None,
     pseudodoc_provider=None,
+    reasoning_provider=None,
+    remote_enabled: bool = False,
     max_search_workers: int = 1,
     search_cache=None,
 ) -> tuple:
@@ -166,6 +417,7 @@ def _execute_strategy(
       terms appended to base terms -> one search.
     """
     from . import features as features_mod
+    from . import reasoning as reasoning_mod
     from . import rewriters as rewriters_mod
 
     root_path = Path(corpus_root)
@@ -178,6 +430,14 @@ def _execute_strategy(
     if rewriter in (rewriters_mod.REWRITER_Q2D_DISTILL,
                     rewriters_mod.REWRITER_Q2D_NAIVE) and provider is None:
         provider = rewriters_mod.create_pseudodoc_provider("stub")
+    thinking_provider = None
+    if rewriter == rewriters_mod.REWRITER_THINKQE:
+        if reasoning_provider is not None:
+            thinking_provider = reasoning_provider
+        else:
+            thinking_provider = reasoning_mod.create_reasoning_provider(
+                str(params.get("reasoning_provider", "stub")),
+                remote_enabled=remote_enabled)
     if type(max_search_workers) is not int or not 1 <= max_search_workers <= MAX_SEARCH_WORKERS:
         raise ValueError(
             f"max_search_workers must be an integer from 1 to {MAX_SEARCH_WORKERS}"
@@ -215,6 +475,7 @@ def _execute_strategy(
                     feedback_state=feedback_state,
                 )
 
+            thinkqe_result = None
             if rewriter == rewriters_mod.REWRITER_PRF:
                 base_compiled = compiler_mod.compile_strategy(strategy, base_terms)
                 initial_ranking: list = []
@@ -257,33 +518,63 @@ def _execute_strategy(
                 for term in expansion_terms:
                     if term not in final_terms:
                         final_terms.append(term)
+            elif rewriter == rewriters_mod.REWRITER_THINKQE:
+                thinkqe_result = _execute_thinkqe_topic(
+                    normalized=normalized, base_terms=base_terms,
+                    source=source, corpus_texts=corpus_texts, idf=idf,
+                    search_call=search, reasoning_provider=thinking_provider)
+                expansion_terms = thinkqe_result["expansion_terms"]
+                final_terms = thinkqe_result["final_terms"]
+                feedback_docs = thinkqe_result["feedback_docs"]
+                n_searches = thinkqe_result["num_queries"]
+                search_latency = thinkqe_result["search_latency"]
+                compiled = thinkqe_result["compiled"]
             gen_s = time.monotonic() - gen_started
-            final_terms = final_terms[:compiler_mod.MAX_TERMS_LIMIT]
-            final_strategy = dict(normalized, max_terms=max(1, len(final_terms)) or 1)
-            compiled = compiler_mod.compile_strategy(final_strategy, final_terms)
-            per_topic_ranking: list = []
-            seen: set = set()
-            for query in compiled:
-                if rewriter == rewriters_mod.REWRITER_PRF:
-                    phase = "prf-final"
-                    cache_state = feedback_state
-                elif rewriter in (rewriters_mod.REWRITER_Q2D_DISTILL,
-                                  rewriters_mod.REWRITER_Q2D_NAIVE):
-                    phase = "q2d-final"
-                    cache_state = {
-                        "pseudo_digest": pseudo_digest,
-                        "expansion_terms": expansion_terms,
-                    }
-                else:
-                    phase = "single"
-                    cache_state = None
-                rels, step_latency = search(query, phase, cache_state)
-                n_searches += 1
-                search_latency += step_latency
-                for rel in rels:
-                    if rel not in seen:
-                        seen.add(rel)
-                        per_topic_ranking.append(rel)
+            if thinkqe_result is None:
+                final_terms = final_terms[:compiler_mod.MAX_TERMS_LIMIT]
+                final_strategy = dict(normalized, max_terms=max(1, len(final_terms)) or 1)
+                compiled = compiler_mod.compile_strategy(final_strategy, final_terms)
+                per_topic_ranking: list = []
+                seen: set = set()
+                for index, query in enumerate(compiled):
+                    if rewriter == rewriters_mod.REWRITER_PRF:
+                        phase = "prf-final"
+                        cache_state = feedback_state
+                    elif rewriter in (rewriters_mod.REWRITER_Q2D_DISTILL,
+                                      rewriters_mod.REWRITER_Q2D_NAIVE):
+                        phase = "q2d-final"
+                        cache_state = {
+                            "pseudo_digest": pseudo_digest,
+                            "expansion_terms": expansion_terms,
+                        }
+                    elif normalized.get("query_mode") == "term-chunks":
+                        phase = "term-chunks"
+                        cache_state = {
+                            "chunk_index": index,
+                            "chunk_count": len(compiled),
+                            "final_terms": final_terms,
+                        }
+                    else:
+                        phase = "single"
+                        cache_state = None
+                    rels, step_latency = search(query, phase, cache_state)
+                    n_searches += 1
+                    search_latency += step_latency
+                    for rel in rels:
+                        if rel not in seen:
+                            seen.add(rel)
+                            per_topic_ranking.append(rel)
+            else:
+                # Branch rankings are already in deterministic branch order;
+                # concatenating with first-occurrence dedup is the frozen
+                # ``concat-dedup-first`` fusion rule.
+                per_topic_ranking = []
+                seen = set()
+                for rels in thinkqe_result["branch_rankings"]:
+                    for rel in rels:
+                        if rel not in seen:
+                            seen.add(rel)
+                            per_topic_ranking.append(rel)
             # Self-exclusion + K truncation follow the frozen fusion rule.
             prepared = evaluator_mod.prepare_ranking(per_topic_ranking, source, k)
             expansion = {
@@ -297,6 +588,14 @@ def _execute_strategy(
                 "pseudo_digest": pseudo_digest,
                 "num_queries": n_searches,
             }
+            if thinkqe_result is not None:
+                expansion.update({
+                    "query_mode": thinkqe_result["query_mode"],
+                    "final_branches": thinkqe_result["branch_vectors"],
+                    "rounds": thinkqe_result["rounds"],
+                    "reasoning": thinkqe_result["reasoning"],
+                    "all_new_terms": thinkqe_result["all_new_terms"],
+                })
             return (
                 topic_id,
                 prepared["ranking"],
@@ -527,6 +826,7 @@ def run_campaign(
     use_ir_measures=None,
     clock=None,
     remote_enabled: bool = False,
+    reasoning_provider=None,
     privacy_safe_outputs: bool | None = None,
     idf: dict | None = None,
     idf_cache_status: str | None = None,
@@ -539,6 +839,7 @@ def run_campaign(
     ``report.md`` on freeze. Returns the summary dict.
     """
     from . import features as features_mod
+    from . import reasoning as reasoning_mod
     from . import rewriters as rewriters_mod
     if privacy_safe_outputs is None:
         from . import benchmark as benchmark_mod
@@ -626,7 +927,10 @@ def run_campaign(
             baseline_norm, dev_qrels=dev_qrels, corpus_texts=corpus_texts,
             corpus_root=corpus_root, search_fn=search_fn, k=k, idf=idf,
             pseudodoc_provider=pseudodoc_provider,
+            reasoning_provider=reasoning_provider,
+            remote_enabled=remote_enabled,
             max_search_workers=max_search_workers)
+        baseline_reasoning = _reasoning_provenance(expansions)
         scored = _score_rankings(
             rankings, latencies, dev_qrels, base_manifest,
             corpus_snapshot=corpus_snapshot, coverage=coverage,
@@ -652,6 +956,8 @@ def run_campaign(
             "queries": queries,
             "outputs_ref": ledger_mod.to_outputs_ref(rankings),
             "expansion": expansions,
+            **({"reasoning_provenance": baseline_reasoning}
+               if baseline_reasoning else {}),
             "metrics": {"aggregate": scored.get("aggregate", {}), "n_scored": scored.get("n_scored"),
                         "n_excluded_or_disqualified": scored.get("n_excluded_or_disqualified"),
                         "exclusions_by_reason": scored.get("exclusions_by_reason", {}),
@@ -741,7 +1047,10 @@ def run_campaign(
                 normalized, dev_qrels=dev_qrels, corpus_texts=corpus_texts,
                 corpus_root=corpus_root, search_fn=search_fn, k=k, idf=idf,
                 pseudodoc_provider=pseudodoc_provider,
+                reasoning_provider=reasoning_provider,
+                remote_enabled=remote_enabled,
                 max_search_workers=max_search_workers)
+            trial_reasoning = _reasoning_provenance(expansions)
             if any(errors.values()):
                 first_err = next(v for v in errors.values() if v)
                 raise RuntimeError(f"adapter-failure: {first_err}")
@@ -750,6 +1059,7 @@ def run_campaign(
                 corpus_snapshot=corpus_snapshot, coverage=coverage,
                 use_ir_measures=use_ir_measures, num_queries=per_topic_queries)
         except rewriters_mod.LLMUnavailableError as exc:
+            reasoning_skip = _reasoning_skip_provenance(normalized)
             entry = _discard_entry(
                 trial_index, best_trial, budgets, os_build, coverage, base_manifest,
                 corpus_snapshot, dev_qrels, qrels_sha256,
@@ -758,7 +1068,8 @@ def run_campaign(
                 model=proposal.model, model_version=proposal.model_version,
                 prompt_hash=proposal.prompt_hash, tokens=proposal.tokens,
                 cost=float(proposal.cost),
-                strategy=normalized, strategy_hash=digest)
+                strategy=normalized, strategy_hash=digest,
+                reasoning_provenance=reasoning_skip)
             entry = record_trial(entry)
             rows.append(entry)
             tried.add(digest)
@@ -838,6 +1149,8 @@ def run_campaign(
             "queries": queries,
             "outputs_ref": ledger_mod.to_outputs_ref(rankings),
             "expansion": expansions,
+            **({"reasoning_provenance": trial_reasoning}
+               if trial_reasoning else {}),
             "metrics": {"aggregate": scored.get("aggregate", {}), "n_scored": scored.get("n_scored"),
                         "n_excluded_or_disqualified": scored.get("n_excluded_or_disqualified"),
                         "exclusions_by_reason": scored.get("exclusions_by_reason", {}),
@@ -900,6 +1213,17 @@ def run_campaign(
         "best_strategy_hash": compiler_mod.strategy_hash(best_strategy),
         "best_metrics": best_scored,
         "metric_engine": (best_scored or {}).get("metric_engine", {}) if isinstance(best_scored, dict) else {},
+        "best_reasoning_provenance": next(
+            (row.get("reasoning_provenance") for row in rows
+             if row.get("trial_id") == best_trial
+             and row.get("reasoning_provenance")), None),
+        "reasoning_skips": [
+            {"trial_id": row.get("trial_id"),
+             "reason": row.get("failure_reason", ""),
+             "provenance": row.get("reasoning_provenance")}
+            for row in rows
+            if (row.get("reasoning_provenance") or {}).get("measured") is False
+        ],
     }
     _write_freeze_files(out_path, optimize_config, base_manifest, summary_out, os_build,
                         corpus_snapshot, qrels_sha256, coverage,
@@ -956,6 +1280,8 @@ def _privacy_safe_ledger_entry(entry: dict) -> dict:
         "queries": {},
         "outputs_ref": {},
         "metrics": aggregate_metrics,
+        **({"reasoning_provenance": entry["reasoning_provenance"]}
+           if isinstance(entry.get("reasoning_provenance"), dict) else {}),
         "latency_s": {
             key: (entry.get("latency_s") or {})[key]
             for key in ("mean", "p50", "p95")
@@ -989,10 +1315,63 @@ def _metrics_from_ledger_row(row: dict) -> dict:
     return metrics
 
 
+def _reasoning_provenance(expansions) -> dict | None:
+    """Aggregate privacy-safe reasoning provenance from per-topic rows."""
+    summaries = []
+    for item in (expansions or {}).values():
+        if isinstance(item, dict) and isinstance(item.get("reasoning"), dict):
+            summaries.append(item["reasoning"])
+    if not summaries:
+        return None
+
+    def single(key, default=""):
+        values = sorted({str(summary.get(key, default))
+                         for summary in summaries})
+        return values[0] if len(values) == 1 else values
+
+    first = summaries[0]
+    return {
+        "provider": single("provider"),
+        "model": single("model"),
+        "model_version": single("model_version"),
+        "prompt_hash": single("prompt_hash"),
+        "real_reasoning": bool(first.get("real_reasoning", False)),
+        "reasoning_enabled": bool(first.get("enabled", False)),
+        "rounds_per_topic": int(first.get("rounds_per_topic", 0) or 0),
+        "tokens": sum(int(summary.get("tokens", 0) or 0)
+                      for summary in summaries),
+        "cost": sum(float(summary.get("cost", 0.0) or 0.0)
+                    for summary in summaries),
+        "n_topics": len(summaries),
+        "measured": True,
+    }
+
+
+def _reasoning_skip_provenance(normalized: dict) -> dict | None:
+    """Provenance for a cleanly skipped reasoning arm (unmeasured)."""
+    if normalized.get("rewriter") != "thinkqe":
+        return None
+    from . import reasoning as reasoning_mod
+
+    params = normalized.get("rewriter_params") or {}
+    meta = reasoning_mod.provider_metadata(
+        str(params.get("reasoning_provider", "stub")))
+    return {
+        **meta,
+        "reasoning_enabled": bool(params.get("reasoning", True)),
+        "rounds_per_topic": int(params.get("rounds", 0) or 0),
+        "tokens": 0,
+        "cost": 0.0,
+        "measured": False,
+        "reason": "llm-unavailable-skip",
+    }
+
+
 def _discard_entry(trial_id, parent, budgets, os_build, coverage, base_manifest,
                    corpus_snapshot, dev_qrels, qrels_sha256, *, hypothesis,
                    reason, model, model_version, prompt_hash, tokens, cost,
-                   strategy=None, strategy_hash=None) -> dict:
+                   strategy=None, strategy_hash=None,
+                   reasoning_provenance=None) -> dict:
     if strategy is None:
         strategy = {"schema_version": 1, "source": ["filename"], "extractor": "tokens",
                     "max_terms": 3, "fields": ["kMDItemFSName"], "operator": "OR",
@@ -1031,6 +1410,8 @@ def _discard_entry(trial_id, parent, budgets, os_build, coverage, base_manifest,
         "decision": ledger_mod.DECISION_DISCARDED,
         "failure_reason": reason,
         "budgets": budgets,
+        **({"reasoning_provenance": reasoning_provenance}
+           if reasoning_provenance else {}),
     }
 
 
