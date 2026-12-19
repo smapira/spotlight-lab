@@ -1330,6 +1330,20 @@ def _reasoning_provenance(expansions) -> dict | None:
         return values[0] if len(values) == 1 else values
 
     first = summaries[0]
+    analysis_rounds = 0
+    malformed_rounds = 0
+    for item in (expansions or {}).values():
+        if not isinstance(item, dict):
+            continue
+        for diag in item.get("rounds") or []:
+            if not isinstance(diag, dict):
+                continue
+            reasoning_diag = diag.get("reasoning")
+            if not isinstance(reasoning_diag, dict):
+                continue
+            analysis_rounds += 1
+            if reasoning_diag.get("malformed"):
+                malformed_rounds += 1
     return {
         "provider": single("provider"),
         "model": single("model"),
@@ -1338,6 +1352,8 @@ def _reasoning_provenance(expansions) -> dict | None:
         "real_reasoning": bool(first.get("real_reasoning", False)),
         "reasoning_enabled": bool(first.get("enabled", False)),
         "rounds_per_topic": int(first.get("rounds_per_topic", 0) or 0),
+        "analysis_rounds": analysis_rounds,
+        "malformed_rounds": malformed_rounds,
         "tokens": sum(int(summary.get("tokens", 0) or 0)
                       for summary in summaries),
         "cost": sum(float(summary.get("cost", 0.0) or 0.0)

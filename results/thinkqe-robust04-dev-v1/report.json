@@ -1,0 +1,456 @@
+{
+  "arms": [
+    {
+      "Hit@100_secondary": {
+        "hits": 2,
+        "metric": "Candidate Hit@100",
+        "n": 10,
+        "rate": 0.2
+      },
+      "MRR@100": 0.005833333333333334,
+      "aggregate_metrics": {
+        "Hit@1": 0.0,
+        "Hit@10": 0.0,
+        "Hit@100": 0.2,
+        "Judged@100": 0.005,
+        "MRR@100": 0.005833333333333334,
+        "Recall@100": 0.0055032529659395325,
+        "nDCG@100": 0.004987312939275394
+      },
+      "arm": "baseline-none",
+      "cache_hits": 10,
+      "cache_misses": 0,
+      "candidate_Hit@K": {
+        "hits": 2,
+        "metric": "Candidate Hit@100",
+        "n": 10,
+        "rate": 0.2
+      },
+      "coverage": 0.0,
+      "errors": 0,
+      "family": "anchor",
+      "latency_n": 10,
+      "latency_s": {
+        "mean": 12.11465902919881,
+        "n": 10,
+        "p50": 9.901080542011186,
+        "p95": 21.333713583182544
+      },
+      "metric_engine": {
+        "engine": "stdlib-fallback",
+        "version": null
+      },
+      "n_excluded": 0,
+      "n_scored": 10,
+      "ordinal": 0,
+      "paired_baseline": null,
+      "primary_Hit@1": {
+        "hits": 0,
+        "metric": "Hit@1",
+        "n": 10,
+        "rate": 0.0
+      },
+      "queries": {
+        "max": 1,
+        "mean": 1.0,
+        "min": 1
+      },
+      "reasoning_provenance": null,
+      "status": "scored",
+      "strategy_hash": "c92eaa140905bc25",
+      "strategy_id": "baseline-none",
+      "timeouts": 0,
+      "zero_candidates": 0
+    },
+    {
+      "Hit@100_secondary": {
+        "hits": 1,
+        "metric": "Candidate Hit@100",
+        "n": 10,
+        "rate": 0.1
+      },
+      "MRR@100": 0.004166666666666667,
+      "aggregate_metrics": {
+        "Hit@1": 0.0,
+        "Hit@10": 0.0,
+        "Hit@100": 0.1,
+        "Judged@100": 0.003,
+        "MRR@100": 0.004166666666666667,
+        "Recall@100": 0.004477611940298507,
+        "nDCG@100": 0.003444541846352789
+      },
+      "arm": "prf-single-round",
+      "cache_hits": 20,
+      "cache_misses": 0,
+      "candidate_Hit@K": {
+        "hits": 1,
+        "metric": "Candidate Hit@100",
+        "n": 10,
+        "rate": 0.1
+      },
+      "coverage": 0.0,
+      "errors": 0,
+      "family": "existing-rewriter",
+      "latency_n": 10,
+      "latency_s": {
+        "mean": 30.83844867052976,
+        "n": 10,
+        "p50": 28.91160316602327,
+        "p95": 45.64494774886407
+      },
+      "metric_engine": {
+        "engine": "stdlib-fallback",
+        "version": null
+      },
+      "n_excluded": 0,
+      "n_scored": 10,
+      "ordinal": 1,
+      "paired_baseline": {
+        "excluded": 0,
+        "hit_at_1": {
+          "baseline_only_hits": 0,
+          "both_hit": 0,
+          "candidate_only_hits": 0,
+          "excluded": 0,
+          "mcnemar_exact_two_sided_p": 1.0,
+          "missing_metric": 0,
+          "n_paired": 10,
+          "neither_hit": 10,
+          "paired_delta": 0.0
+        },
+        "hit_at_100": {
+          "baseline_only_hits": 1,
+          "both_hit": 1,
+          "candidate_only_hits": 0,
+          "excluded": 0,
+          "mcnemar_exact_two_sided_p": 1.0,
+          "missing_metric": 0,
+          "n_paired": 10,
+          "neither_hit": 8,
+          "paired_delta": -0.1
+        },
+        "mrr_at_100": {
+          "baseline_better": 1,
+          "candidate_better": 0,
+          "excluded": 0,
+          "mean_paired_delta": -0.0016666666666666666,
+          "n_paired": 10,
+          "ties": 9
+        },
+        "n_paired": 10
+      },
+      "primary_Hit@1": {
+        "hits": 0,
+        "metric": "Hit@1",
+        "n": 10,
+        "rate": 0.0
+      },
+      "queries": {
+        "max": 2,
+        "mean": 2.0,
+        "min": 2
+      },
+      "reasoning_provenance": null,
+      "status": "scored",
+      "strategy_hash": "9387951e1ae28e5d",
+      "strategy_id": "prf-single-round",
+      "timeouts": 0,
+      "zero_candidates": 0
+    },
+    {
+      "Hit@100_secondary": {
+        "hits": 2,
+        "metric": "Candidate Hit@100",
+        "n": 10,
+        "rate": 0.2
+      },
+      "MRR@100": 0.005833333333333334,
+      "aggregate_metrics": {
+        "Hit@1": 0.0,
+        "Hit@10": 0.0,
+        "Hit@100": 0.2,
+        "Judged@100": 0.005,
+        "MRR@100": 0.005833333333333334,
+        "Recall@100": 0.0055032529659395325,
+        "nDCG@100": 0.004987312939275394
+      },
+      "arm": "thinkqe-local",
+      "cache_hits": 23,
+      "cache_misses": 27,
+      "candidate_Hit@K": {
+        "hits": 2,
+        "metric": "Candidate Hit@100",
+        "n": 10,
+        "rate": 0.2
+      },
+      "coverage": 0.0,
+      "errors": 0,
+      "family": "thinkqe",
+      "latency_n": 10,
+      "latency_s": {
+        "mean": 97.82203347932082,
+        "n": 10,
+        "p50": 95.90588916675188,
+        "p95": 142.3730527923908
+      },
+      "metric_engine": {
+        "engine": "stdlib-fallback",
+        "version": null
+      },
+      "n_excluded": 0,
+      "n_scored": 10,
+      "ordinal": 2,
+      "paired_baseline": {
+        "excluded": 0,
+        "hit_at_1": {
+          "baseline_only_hits": 0,
+          "both_hit": 0,
+          "candidate_only_hits": 0,
+          "excluded": 0,
+          "mcnemar_exact_two_sided_p": 1.0,
+          "missing_metric": 0,
+          "n_paired": 10,
+          "neither_hit": 10,
+          "paired_delta": 0.0
+        },
+        "hit_at_100": {
+          "baseline_only_hits": 0,
+          "both_hit": 2,
+          "candidate_only_hits": 0,
+          "excluded": 0,
+          "mcnemar_exact_two_sided_p": 1.0,
+          "missing_metric": 0,
+          "n_paired": 10,
+          "neither_hit": 8,
+          "paired_delta": 0.0
+        },
+        "mrr_at_100": {
+          "baseline_better": 0,
+          "candidate_better": 0,
+          "excluded": 0,
+          "mean_paired_delta": 0.0,
+          "n_paired": 10,
+          "ties": 10
+        },
+        "n_paired": 10
+      },
+      "primary_Hit@1": {
+        "hits": 0,
+        "metric": "Hit@1",
+        "n": 10,
+        "rate": 0.0
+      },
+      "queries": {
+        "max": 5,
+        "mean": 5.0,
+        "min": 5
+      },
+      "reasoning_provenance": {
+        "analysis_rounds": 30,
+        "cost": 0.0,
+        "malformed_rounds": 0,
+        "measured": true,
+        "model": "qwen2.5-1.5b-instruct",
+        "model_version": "qwen2.5-1.5b-instruct-q4_k_m",
+        "n_topics": 10,
+        "prompt_hash": "6c6b028a2435fe8c",
+        "provider": "local",
+        "real_reasoning": true,
+        "reasoning_enabled": true,
+        "rounds_per_topic": 3,
+        "tokens": 38331
+      },
+      "status": "scored",
+      "strategy_hash": "1bec27be4723a689",
+      "strategy_id": "thinkqe-local",
+      "timeouts": 0,
+      "zero_candidates": 0
+    },
+    {
+      "Hit@100_secondary": {
+        "hits": 2,
+        "metric": "Candidate Hit@100",
+        "n": 10,
+        "rate": 0.2
+      },
+      "MRR@100": 0.005833333333333334,
+      "aggregate_metrics": {
+        "Hit@1": 0.0,
+        "Hit@10": 0.0,
+        "Hit@100": 0.2,
+        "Judged@100": 0.005,
+        "MRR@100": 0.005833333333333334,
+        "Recall@100": 0.0055032529659395325,
+        "nDCG@100": 0.004987312939275394
+      },
+      "arm": "thinkqe-local-reasoning-off",
+      "cache_hits": 50,
+      "cache_misses": 0,
+      "candidate_Hit@K": {
+        "hits": 2,
+        "metric": "Candidate Hit@100",
+        "n": 10,
+        "rate": 0.2
+      },
+      "coverage": 0.0,
+      "errors": 0,
+      "family": "thinkqe-ablation",
+      "latency_n": 10,
+      "latency_s": {
+        "mean": 41.24033411277924,
+        "n": 10,
+        "p50": 41.85996925039217,
+        "p95": 55.997324001044035
+      },
+      "metric_engine": {
+        "engine": "stdlib-fallback",
+        "version": null
+      },
+      "n_excluded": 0,
+      "n_scored": 10,
+      "ordinal": 3,
+      "paired_baseline": {
+        "excluded": 0,
+        "hit_at_1": {
+          "baseline_only_hits": 0,
+          "both_hit": 0,
+          "candidate_only_hits": 0,
+          "excluded": 0,
+          "mcnemar_exact_two_sided_p": 1.0,
+          "missing_metric": 0,
+          "n_paired": 10,
+          "neither_hit": 10,
+          "paired_delta": 0.0
+        },
+        "hit_at_100": {
+          "baseline_only_hits": 0,
+          "both_hit": 2,
+          "candidate_only_hits": 0,
+          "excluded": 0,
+          "mcnemar_exact_two_sided_p": 1.0,
+          "missing_metric": 0,
+          "n_paired": 10,
+          "neither_hit": 8,
+          "paired_delta": 0.0
+        },
+        "mrr_at_100": {
+          "baseline_better": 0,
+          "candidate_better": 0,
+          "excluded": 0,
+          "mean_paired_delta": 0.0,
+          "n_paired": 10,
+          "ties": 10
+        },
+        "n_paired": 10
+      },
+      "primary_Hit@1": {
+        "hits": 0,
+        "metric": "Hit@1",
+        "n": 10,
+        "rate": 0.0
+      },
+      "queries": {
+        "max": 5,
+        "mean": 5.0,
+        "min": 5
+      },
+      "reasoning_provenance": {
+        "analysis_rounds": 30,
+        "cost": 0.0,
+        "malformed_rounds": 0,
+        "measured": true,
+        "model": "ablation",
+        "model_version": "ablation",
+        "n_topics": 10,
+        "prompt_hash": "06ae8ef4304b280a",
+        "provider": "ablation",
+        "real_reasoning": false,
+        "reasoning_enabled": false,
+        "rounds_per_topic": 3,
+        "tokens": 0
+      },
+      "status": "scored",
+      "strategy_hash": "9fefe7707fea3b4e",
+      "strategy_id": "thinkqe-local-reasoning-off",
+      "timeouts": 0,
+      "zero_candidates": 0
+    }
+  ],
+  "campaign": "thinkqe-robust04-dev-v1",
+  "date": "2026-12-21",
+  "elapsed_s_bucket": 272,
+  "execution": {
+    "fusion": "concat-dedup-first",
+    "k": 100,
+    "max_queries_per_topic": 8,
+    "max_search_paths": 101,
+    "max_search_workers": 4,
+    "query_timeout_s": 60.0,
+    "topic_latency_gate_s": 300.0,
+    "unjudged_policy": "report-only"
+  },
+  "limitations": [
+    "Descriptive dev-only evaluation on a score-free deterministic 10-input subset of the frozen 80-input dev pilot (full 80-dev hashes and coverage verified before subsetting); n=10, not a held-out or production claim.",
+    "Real reasoning is a small local instruction model (Qwen2.5-1.5B-Instruct Q4_K_M behind llama.cpp); larger/other models may behave differently, and structured-output compliance is limited.",
+    "Spotlight uses the shared host index; scoped queries do not constitute an isolated index.",
+    "Reasoning token cost is zero (local inference); latency includes local model generation and Spotlight search time and is not a controlled end-to-end comparison across machines.",
+    "No general superiority claim is made; paired uncertainty is reported only as aggregate counts and exact McNemar p-values.",
+    "Per-query adapter timeout is 60s and the per-topic latency gate is 300s (5 x 60s) for this focused protocol under the measured host Spotlight load; multi-round/multi-branch arms legitimately issue up to 5 searches per topic. Timeout/error topics are counted as errors and excluded from paired comparisons, not silently treated as misses."
+  ],
+  "preflight": {
+    "corpus_snapshot": "b903a62612afaa46",
+    "corpus_snapshot_verification": "frozen manifest expected_snapshot; live inventory count, qrels hash, dev-input hashes and scoped coverage verified; full file-content re-hash not repeated",
+    "coverage": {
+      "converged": true,
+      "coverage": 1.0,
+      "found": 80,
+      "total": 80
+    },
+    "dev_inputs_full": 80,
+    "dev_subset": {
+      "method": "score-free deterministic smallest sha256(seed:relpath) over the frozen 80-input dev split; full 80-dev inventory/qrels hashes and coverage are verified before subsetting; no held-out access",
+      "seed": 20261221,
+      "size": 10
+    },
+    "evaluated_dev_inputs": 10,
+    "heldout_artifacts_accessed": false,
+    "idf_cache_status": "loaded-existing",
+    "inventory": {
+      "documents": 528155,
+      "malformed_qrels_rows": 0,
+      "positive_judgments": 17412,
+      "qrels_rows": 311410,
+      "qrels_sha256_matches": true,
+      "qrels_topics": 249,
+      "status": "inventory-verified"
+    },
+    "shared_host_index": true
+  },
+  "privacy": "Aggregate-only output. No document/topic IDs, query terms, relpaths, raw rankings, document bodies, or raw model output are persisted in the repository or report. The local reasoning provider uses a loopback-only transport and receives only the ID-free bounded thinking request. Private inputs/cache remain under the authorized workspace. The consumed held-out split and its one-shot artifact were not accessed.",
+  "protocol": {
+    "denominator": "evaluated deterministic 10-input dev subset of the frozen 80-input dev pilot; excluded/unscored inputs counted, never treated as misses",
+    "evaluation_method": "independent focused protocol (owner-approved); not a replay of prior campaign metrics",
+    "paired_baseline": "baseline-none",
+    "primary_metric": "Hit@1",
+    "secondary_metrics": [
+      "Candidate Hit@100",
+      "MRR@100",
+      "nDCG@100",
+      "Judged@100",
+      "latency",
+      "queries per topic"
+    ],
+    "selection": "descriptive only; no arm selection; no held-out evaluation; no production claim",
+    "split": "dev (frozen 80-input pilot; held-out untouched)"
+  },
+  "reasoning": {
+    "endpoint": "http://127.0.0.1:8080/v1",
+    "model": "qwen2.5-1.5b-instruct",
+    "model_version": "qwen2.5-1.5b-instruct-q4_k_m",
+    "provider": "local",
+    "real_reasoning": true,
+    "transport": "loopback OpenAI-compatible /chat/completions",
+    "warmup_malformed": false,
+    "warmup_tokens": 296
+  }
+}

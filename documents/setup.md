@@ -373,3 +373,55 @@ uv run pytest -q
 - This synthetic evaluation does not authorize held-out evaluation or
   production use and is not a substitute for the exhaustive work in issues
   #7/#8.
+
+## 12. Local reasoning model and focused Robust04 dev evaluation (issue #9)
+
+The `thinkqe` reasoning layer has a privacy-safe `local` provider: an
+OpenAI-compatible `/chat/completions` client implemented with stdlib
+`urllib.request`. It accepts only loopback URLs (`127.0.0.1`, `localhost`,
+`::1`) and rejects any non-loopback endpoint before a request is made. Only
+the ID-free bounded thinking request (query terms plus anonymous <=512-char
+excerpts) is sent; no relpaths, document IDs, raw retrieval results, or
+credentials leave the host. No repository dependency is added.
+
+External local runtime used for the recorded run (not repo dependencies; model
+files stay outside the repository and workspace):
+
+```bash
+# Example local server (llama.cpp, Metal on Apple Silicon)
+llama-server -m "$HOME/.cache/spotlight-lab-models/qwen2.5-1.5b-instruct-q4_k_m.gguf" \
+  --host 127.0.0.1 --port 8080 --alias qwen2.5-1.5b-instruct \
+  --ctx-size 32768 -np 4 -ngl 99 --no-webui
+
+export SPOTLIGHT_LAB_LOCAL_REASONING_URL=http://127.0.0.1:8080/v1
+export SPOTLIGHT_LAB_LOCAL_REASONING_MODEL=qwen2.5-1.5b-instruct
+export SPOTLIGHT_LAB_LOCAL_REASONING_MODEL_VERSION=qwen2.5-1.5b-instruct-q4_k_m
+export SPOTLIGHT_LAB_LOCAL_REASONING_TIMEOUT_S=90
+
+# Focused dev-only Robust04 evaluation (aggregate-only report in repo)
+uv run python -m spotlight_lab.thinkqe_robust04 --workspace "$HOME/Documents/kaseifu-benchmark"
+```
+
+- Config: `configs/thinkqe-robust04-dev-v1.json`; runner:
+  `src/spotlight_lab/thinkqe_robust04.py`; report:
+  `results/thinkqe-robust04-dev-v1/{report.json,report.md}`.
+- The protocol verifies the live qrels hash/dev-input hashes/80-input coverage
+  and uses a score-free deterministic 20-input subset of the frozen dev split
+  for the focused run. The consumed held-out split and its one-shot artifact
+  are never opened or rerun. Full-corpus byte-level snapshot re-hashing is not
+  repeated (frozen manifest snapshot is used and stated in the report).
+- The private runs directory is `runs/thinkqe-robust04-dev-v1/` under the
+  authorized workspace; raw query results stay there in a private SQLite cache
+  and are never copied into the repository.
+- `reasoning_provider=local` records provider/model/version/prompt hash,
+  reasoning on/off, token totals and zero cost in privacy-safe aggregate
+  provenance. Raw model output and document bodies are not persisted.
+- Recorded focused result (2026-12-21, aggregate-only): n=10 deterministic dev
+  subset; baseline-none / thinkqe-local / thinkqe-local-reasoning-off all
+  0/10 Hit@1, 2/10 Candidate Hit@100, MRR@100 0.0058; prf-single-round 1/10.
+  Real local reasoning ran all 30/30 rounds (`malformed_rounds=0`, tokens
+  38,331, `real_reasoning=true`); latency mean 97.82s vs baseline 12.11s.
+  This is a small focused pilot, not evidence of a general ThinkQE effect; see
+  `results/thinkqe-robust04-dev-v1/report.md` and research report §3.11.
+- Tests: `tests/test_thinkqe_local.py`, `tests/test_thinkqe_robust04.py` plus
+  the existing ThinkQE suites.

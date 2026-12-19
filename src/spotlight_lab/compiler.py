@@ -130,7 +130,7 @@ REWRITER_PARAM_SPECS = {
         "reasoning": {"type": "bool", "default": True},
         "reasoning_provider": {
             "type": "choice",
-            "allowed": ("stub", "remote"),
+            "allowed": ("stub", "local", "remote"),
             "default": "stub",
         },
     },

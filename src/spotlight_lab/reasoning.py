@@ -37,6 +37,9 @@ import hashlib
 import json
 import math
 import os
+import urllib.error
+import urllib.parse
+import urllib.request
 
 from . import features as features_mod
 from . import rewriters as rewriters_mod
@@ -57,6 +60,14 @@ ANALYSIS_FIELDS = (
 )
 
 REASONING_ENV_KEY = "SPOTLIGHT_LAB_LLM_API_KEY"
+LOCAL_REASONING_URL_ENV = "SPOTLIGHT_LAB_LOCAL_REASONING_URL"
+LOCAL_REASONING_MODEL_ENV = "SPOTLIGHT_LAB_LOCAL_REASONING_MODEL"
+LOCAL_REASONING_MODEL_VERSION_ENV = "SPOTLIGHT_LAB_LOCAL_REASONING_MODEL_VERSION"
+LOCAL_REASONING_TIMEOUT_ENV = "SPOTLIGHT_LAB_LOCAL_REASONING_TIMEOUT_S"
+DEFAULT_LOCAL_REASONING_URL = "http://127.0.0.1:8080/v1"
+DEFAULT_LOCAL_REASONING_MODEL = "local-reasoning"
+DEFAULT_LOCAL_REASONING_VERSION = "local-live"
+DEFAULT_LOCAL_REASONING_TIMEOUT_S = 60.0
 STUB_REASONING_MODEL = "stub-reasoning"
 STUB_REASONING_VERSION = "1.0"
 REMOTE_REASONING_MODEL = "remote-reasoning"
@@ -73,6 +84,10 @@ def _as_label(value, fallback: str) -> str:
     if isinstance(value, str) and value.strip():
         return value.strip()[:MAX_ANALYSIS_ITEM_CHARS]
     return str(fallback)[:MAX_ANALYSIS_ITEM_CHARS]
+
+
+def _source_is_malformed(raw) -> bool:
+    return isinstance(raw, dict) and raw.get("malformed") is True
 
 
 def _sanitize_tokens(text) -> list[str]:
@@ -237,7 +252,7 @@ def normalize_analysis(raw, *, default_provider: str, default_model: str,
     model, version, prompt hash, tokens, cost, real_reasoning flag) is kept
     for privacy-safe provenance.
     """
-    malformed = not isinstance(raw, dict)
+    malformed = not isinstance(raw, dict) or bool(_source_is_malformed(raw))
     source = raw if isinstance(raw, dict) else {}
     provider = _as_label(source.get("provider"), default_provider)
     model = _as_label(source.get("model"), default_model)
@@ -349,6 +364,13 @@ def provider_metadata(name: str) -> dict:
         return {"provider": "stub", "model": STUB_REASONING_MODEL,
                 "model_version": STUB_REASONING_VERSION,
                 "real_reasoning": False}
+    if name == "local":
+        return {"provider": "local",
+                "model": (os.environ.get(LOCAL_REASONING_MODEL_ENV)
+                          or DEFAULT_LOCAL_REASONING_MODEL),
+                "model_version": (os.environ.get(LOCAL_REASONING_MODEL_VERSION_ENV)
+                                  or DEFAULT_LOCAL_REASONING_VERSION),
+                "real_reasoning": True}
     if name == "remote":
         return {"provider": "remote", "model": REMOTE_REASONING_MODEL,
                 "model_version": REMOTE_REASONING_VERSION,
@@ -398,6 +420,256 @@ class StubReasoningProvider(ReasoningProvider):
         )
 
 
+def build_local_reasoning_messages(request: dict) -> list[dict]:
+    """Build the strict, bounded chat messages for a local model.
+
+    Only the ID-free thinking request (query terms + anonymous bounded
+    excerpts) is serialized; no relpaths, document IDs, or raw retrieval
+    results are present. The prompt asks for a small strict JSON object so
+    small local models do not truncate long arrays or emit bare term lists.
+    """
+    controls = (request or {}).get("controls") or {}
+    item_limit = max(1, min(4, int(controls.get("max_items", 4) or 4)))
+    system = (
+        "You are the thinking phase of a search query expansion method. "
+        "Analyze the current query terms and the anonymised feedback passages. "
+        "Respond with ONE strict JSON object and nothing else. The object must "
+        "have the keys: concepts, ambiguities, alternative_interpretations, "
+        "missed_facets, proposed_terms. Each value must be a JSON array of "
+        f"at most {item_limit} short strings (single lowercase tokens where "
+        "possible; 1-2 words per item). proposed_terms must be single terms "
+        "grounded in the passages and must not repeat the current query terms. "
+        "Keep the entire JSON under 120 tokens. Do not add markdown, "
+        "commentary, or explanations."
+    )
+    user = json.dumps(request or {}, ensure_ascii=False, sort_keys=True)
+    return [
+        {"role": "system", "content": system},
+        {"role": "user", "content": user},
+    ]
+
+
+def local_response_format(request: dict) -> dict:
+    """Grammar-constrained JSON response format for the local provider.
+
+    The schema bounds every analysis array to at most ``item_limit`` items
+    and requires exactly the five analysis keys, preventing small local
+    models from emitting truncated prose or unbounded term lists.
+    """
+    controls = (request or {}).get("controls") or {}
+    item_limit = max(1, min(4, int(controls.get("max_items", 4) or 4)))
+    fields = (
+        "concepts", "ambiguities", "alternative_interpretations",
+        "missed_facets", "proposed_terms",
+    )
+    return {
+        "type": "json_schema",
+        "json_schema": {
+            "name": "reasoning_analysis",
+            "strict": True,
+            "schema": {
+                "type": "object",
+                "properties": {
+                    field: {
+                        "type": "array",
+                        "items": {"type": "string"},
+                        "maxItems": item_limit,
+                    }
+                    for field in fields
+                },
+                "required": fields,
+                "additionalProperties": False,
+            },
+        },
+    }
+
+
+def _extract_json_object(text) -> dict | None:
+    """Extract a JSON object from model text; return None if malformed."""
+    if not isinstance(text, str):
+        return None
+    value = text.strip()
+    if value.startswith("```"):
+        lines = value.splitlines()
+        if lines and lines[0].strip().startswith("```"):
+            lines = lines[1:]
+        if lines and lines[-1].strip().startswith("```"):
+            lines = lines[:-1]
+        value = "\n".join(lines).strip()
+    try:
+        parsed = json.loads(value)
+        return parsed if isinstance(parsed, dict) else None
+    except (TypeError, ValueError):
+        pass
+    start = value.find("{")
+    end = value.rfind("}")
+    if start < 0 or end <= start:
+        return None
+    try:
+        parsed = json.loads(value[start:end + 1])
+        return parsed if isinstance(parsed, dict) else None
+    except (TypeError, ValueError):
+        return None
+
+
+def validate_local_reasoning_url(url: str) -> str:
+    """Allow only loopback HTTP endpoints for the local reasoning transport.
+
+    This is the privacy-safe transport guard: private corpus excerpts must
+    never be sent to a remote host through the ``local`` provider. A
+    non-loopback endpoint is rejected before any request is made. Use the
+    explicitly gated ``remote`` provider only after separate approval.
+    """
+    parsed = urllib.parse.urlparse(str(url or ""))
+    if parsed.scheme not in ("http", "https"):
+        raise LLMUnavailableError(
+            "local reasoning endpoint must use http/https on loopback")
+    if parsed.username or parsed.password:
+        raise LLMUnavailableError(
+            "local reasoning endpoint must not carry credentials")
+    if parsed.hostname not in ("127.0.0.1", "localhost", "::1"):
+        raise LLMUnavailableError(
+            "local reasoning endpoint must be loopback (127.0.0.1/localhost/::1); "
+            "non-local endpoints are refused for privacy")
+    if not parsed.path or parsed.path == "/":
+        raise LLMUnavailableError(
+            "local reasoning endpoint must include an API base path (e.g. /v1)")
+    return str(url).rstrip("/")
+
+
+class LocalReasoningProvider(ReasoningProvider):
+    """Loopback OpenAI-compatible reasoning provider (real model, local).
+
+    Sends only the ID-free bounded thinking request to an OpenAI-compatible
+    local server (for example ``llama-server --host 127.0.0.1 --port 8080``)
+    via ``<base_url>/chat/completions``. The endpoint is validated as loopback
+    before any request, so private excerpts never leave the host through this
+    provider. Response content is parsed as JSON, sanitized by
+    :func:`normalize_analysis`, and recorded with provider/model/prompt hash,
+    token usage, and a zero cost (local inference).
+
+    Configuration (read from the environment when not passed explicitly):
+    ``SPOTLIGHT_LAB_LOCAL_REASONING_URL`` (default
+    ``http://127.0.0.1:8080/v1``), ``SPOTLIGHT_LAB_LOCAL_REASONING_MODEL``,
+    ``SPOTLIGHT_LAB_LOCAL_REASONING_MODEL_VERSION`` and
+    ``SPOTLIGHT_LAB_LOCAL_REASONING_TIMEOUT_S``. No dependency is added:
+    the transport is standard-library ``urllib.request``.
+    """
+
+    name = "local"
+    model = DEFAULT_LOCAL_REASONING_MODEL
+    model_version = DEFAULT_LOCAL_REASONING_VERSION
+    real_reasoning = True
+
+    def __init__(self, *, base_url=None, model=None, model_version=None,
+                 timeout_s=None, urlopen=None):
+        raw_url = base_url if base_url is not None else (
+            os.environ.get(LOCAL_REASONING_URL_ENV)
+            or DEFAULT_LOCAL_REASONING_URL)
+        self.base_url = validate_local_reasoning_url(raw_url)
+        self.model = (model or os.environ.get(LOCAL_REASONING_MODEL_ENV)
+                      or DEFAULT_LOCAL_REASONING_MODEL)
+        self.model_version = (
+            model_version or os.environ.get(LOCAL_REASONING_MODEL_VERSION_ENV)
+            or DEFAULT_LOCAL_REASONING_VERSION)
+        if timeout_s is None:
+            raw_timeout = os.environ.get(LOCAL_REASONING_TIMEOUT_ENV)
+            try:
+                timeout_s = (float(raw_timeout) if raw_timeout
+                             else DEFAULT_LOCAL_REASONING_TIMEOUT_S)
+            except ValueError:
+                timeout_s = DEFAULT_LOCAL_REASONING_TIMEOUT_S
+        self.timeout_s = float(timeout_s)
+        self._urlopen = urlopen or urllib.request.urlopen
+
+    def analyze(self, request: dict) -> dict:
+        messages = build_local_reasoning_messages(request)
+        response_format = local_response_format(request)
+        payload = {
+            "model": self.model,
+            "messages": messages,
+            "temperature": 0.0,
+            "max_tokens": 512,
+            "stream": False,
+            "response_format": response_format,
+        }
+        http_request = urllib.request.Request(
+            self.base_url + "/chat/completions",
+            data=json.dumps(payload, ensure_ascii=False).encode("utf-8"),
+            headers={"Content-Type": "application/json",
+                     "Accept": "application/json"},
+            method="POST",
+        )
+        try:
+            with self._urlopen(http_request, timeout=self.timeout_s) as response:
+                status = int(getattr(response, "status", 200))
+                raw_bytes = response.read()
+        except (urllib.error.URLError, TimeoutError, OSError) as exc:
+            # Exception text is not persisted (it can contain endpoint details).
+            raise LLMUnavailableError(
+                f"local reasoning endpoint unavailable ({type(exc).__name__})"
+            ) from None
+        if not isinstance(raw_bytes, (bytes, bytearray)):
+            raw_bytes = str(raw_bytes).encode("utf-8")
+        try:
+            data = json.loads(raw_bytes.decode("utf-8", errors="replace"))
+        except (UnicodeError, ValueError):
+            data = {}
+        content = ""
+        if status < 400 and isinstance(data, dict):
+            choices = data.get("choices") or []
+            if choices and isinstance(choices[0], dict):
+                message = choices[0].get("message") or {}
+                if isinstance(message, dict):
+                    content = message.get("content") or ""
+        parsed = _extract_json_object(content) if status < 400 else None
+        if parsed is None and status < 400:
+            # Some small models ignore the keyed-object instruction and return
+            # a bare JSON array of proposed terms. Accept that shape as
+            # proposed_terms rather than discarding the real model output.
+            try:
+                raw_value = json.loads(str(content or "").strip())
+            except (TypeError, ValueError):
+                raw_value = None
+            if isinstance(raw_value, list):
+                parsed = {"proposed_terms": raw_value}
+        analysis_input = dict(parsed) if isinstance(parsed, dict) else {}
+        usage = data.get("usage") if isinstance(data, dict) else {}
+        usage = usage if isinstance(usage, dict) else {}
+        tokens = usage.get("total_tokens")
+        if type(tokens) is not int or tokens < 0:
+            prompt_tokens = usage.get("prompt_tokens")
+            completion_tokens = usage.get("completion_tokens")
+            tokens = (prompt_tokens if type(prompt_tokens) is int else 0) + (
+                completion_tokens if type(completion_tokens) is int else 0)
+        model = (data.get("model") if isinstance(data, dict) else None) or self.model
+        analysis_input.update({
+            "provider": self.name,
+            "model": model,
+            "model_version": self.model_version,
+            "real_reasoning": True,
+            "prompt_hash": _sha256_short({
+                "template": PROMPT_TEMPLATE_ID,
+                "provider": self.name,
+                "model": model,
+                "model_version": self.model_version,
+                "system_prompt": messages[0]["content"],
+                "response_format": response_format,
+            }),
+            "tokens": tokens,
+            "cost": 0.0,
+            "malformed": parsed is None,
+        })
+        return normalize_analysis(
+            analysis_input,
+            default_provider=self.name,
+            default_model=self.model,
+            default_model_version=self.model_version,
+            default_real_reasoning=True,
+            request_digest_value=request_digest(request),
+        )
+
+
 class RemoteReasoningProvider(ReasoningProvider):
     """Opt-in remote reasoning placeholder; skips cleanly when unusable.
 
@@ -437,6 +709,8 @@ def create_reasoning_provider(name: str, *, remote_enabled: bool = False):
     """Factory for thinking-phase providers (unknown names rejected)."""
     if name == "stub":
         return StubReasoningProvider()
+    if name == "local":
+        return LocalReasoningProvider()
     if name == "remote":
         return RemoteReasoningProvider(remote_enabled=remote_enabled)
-    raise ValueError(f"unknown reasoning provider: {name!r} (stub/remote)")
+    raise ValueError(f"unknown reasoning provider: {name!r} (stub/local/remote)")

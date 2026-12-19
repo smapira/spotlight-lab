@@ -2,7 +2,7 @@
 
 > 対象: GitHub issue #9「Introduce ThinkQE-inspired iterative query expansion」（2026-12-21 更新版、reasoning/thinking layer を必須化）
 > 参照: ThinkQE (EMNLP 2025 Findings, DOI 10.18653/v1/2025.findings-emnlp.965, code https://github.com/Yibin-Lei/Think_QE, 解説 https://blog.routeflags.com/2026/12/19/thinkqe-query-expansion/)
-> 状態: 実装・synthetic 評価・テスト・文書化まで完了（実 host corpus 実行・held-out アクセスなし）
+> 状態: 実装・synthetic 評価・local reasoning provider・focused Robust04 dev 評価（n=10, real local model）・テスト・文書化まで完了（held-out アクセスなし。2026-12-21 owner 承認による追加）
 
 ## 1. 目的とスコープ
 
@@ -17,7 +17,7 @@
 
 あわせて、`compiler.compile_strategy` が `[query][:max_queries]` を返すため実質未使用だった複数クエリを、`query_mode` により strategy JSON から到達可能にする。
 
-**非スコープ / 禁止（遵守）**: 既存 evaluator・corpus・qrels・split・凍結 budget・既存 campaign 結果の変更。実 host corpus 検索・実データ探索・consumed held-out / one-shot artifact アクセス。依存追加・`pyproject.toml` 変更。外部 push/commit/issue comment。実 LLM/reasoning 効果の主張。issue #7/#8 の代替・完了扱い。
+**非スコープ / 禁止（遵守）**: 既存 evaluator・corpus・qrels・split・凍結 budget・既存 campaign 結果の変更。consumed held-out / one-shot artifact アクセス。依存追加・`pyproject.toml` 変更。実 LLM/reasoning 効果の一般化主張。issue #7/#8 の代替・完了扱い。当初は実 host corpus 検索も非スコープだったが、2026-12-21 の owner 明示承認（local provider 実装 + privacy-safe transport + focused dev-only Robust04 実行）を受けて §3.2 を追加した。既存 exhaustive campaign/config/結果は不変で、全 80 dev・本番・一般化の主張はしない。
 
 ## 2. 設計
 
@@ -31,7 +31,7 @@ T3 凍結ファイル `configs/strategy-schema-v1.json` と T4 addendum は byte
   - `rounds` 1..4 既定 2、`feedback_docs` 1..8 既定 3、`expansion_terms` 1..8 既定 3、`expansion_count` 1..4 既定 1
   - `redundancy_filter` 既定 true、`accumulate` 既定 true、`keep_base` 既定 true、`base_branch` 既定 true
   - `branch_order` (`base-first`/`expanded-first`) 既定 `base-first`、`fusion` (`concat-dedup-first` のみ) 既定 `concat-dedup-first`
-  - `reasoning` 既定 true（**必須フェーズ**。`false` は評価用 ablation で ledger に `enabled=false`/`provider=ablation` と明示）、`reasoning_provider` (`stub`/`remote`) 既定 `stub`
+  - `reasoning` 既定 true（**必須フェーズ**。`false` は評価用 ablation で ledger に `enabled=false`/`provider=ablation` と明示）、`reasoning_provider` (`stub`/`local`/`remote`) 既定 `stub`
 - 未知 key 拒否は維持。既存 rewriter の既定充填結果・hash・golden 出力は不変（`strategy_hash` は既定 `query_mode: single` を除外）。
 
 ### 2.2 `query_mode` と複数クエリ fusion
@@ -63,11 +63,12 @@ T3 凍結ファイル `configs/strategy-schema-v1.json` と T4 addendum は byte
 - リクエスト `build_reasoning_request`: `phase=thinking`、`template` id、`round`、`query_terms`、匿名 passage 番号 + 上限 `MAX_EXCERPT_CHARS=512` の excerpt、bounds。**relpath / doc ID / 生 retrival 結果は含めない**。
 - `ReasoningProvider.analyze(request)` 抽象。
   - `StubReasoningProvider`（既定、決定論・無課金・無送信、`model=stub-reasoning`、`real_reasoning=false`）: 共有 indexable filter で feedback excerpt を解析し、`concepts`（df>=2 の novel term）/ `ambiguities`（feedback に現れない query term）/ `alternative_interpretations`（passage ごとの最希少 novel term）/ `missed_facets`（df==1 の novel term）/ `proposed_terms` を bounded structured 出力。
+  - `LocalReasoningProvider`（owner 承認済み privacy-safe transport、標準ライブラリ `urllib.request` のみ）: OpenAI-compatible な loopback endpoint (`127.0.0.1`/`localhost`/`::1`) の `/chat/completions` に接続する。**非 loopback URL・credentials 付き URL・API base path なし URL はリクエスト前に `LLMUnavailableError` で拒否**し、送るのは ID-free bounded thinking request（query terms + 匿名 <=512 文字 excerpt）のみ。raw relpath・doc ID・raw retrieval 結果は送らない。response JSON は object を要求しつつ、小型 model が bare term array を返した場合も `proposed_terms` として受理し、それ以外の malformed は `malformed=true` の空 analysis に degrade する。`max_tokens=512`、小さい上限を明示した prompt で小型 model の truncation を防ぐ。`model/version/prompt_hash`（system prompt 内容を含む）/tokens/cost=0/`real_reasoning=true` を記録し、raw output は保存しない。env: `SPOTLIGHT_LAB_LOCAL_REASONING_URL`（既定 `http://127.0.0.1:8080/v1`）、`..._MODEL`、`..._MODEL_VERSION`、`..._TIMEOUT_S`。
   - `RemoteReasoningProvider`（`--remote-enabled` + API key env の明示 opt-in のみ）: v1 では privacy-safe prompt transport が未承認のため常に `LLMUnavailableError`。optimizer は `discarded` / `llm-unavailable-skip` と `reasoning_provenance.measured=false` を記録し、reasoning arm は**未測定**として報告する。private 内容・ID・path・raw 結果は送らない。
   - 注入可能: `run_campaign(..., reasoning_provider=...)` / `_execute_strategy(..., reasoning_provider=...)` により実 reasoning model が thinking phase を駆動できる（テストの `_FakeReasoningProvider` が契約例）。
 - `normalize_analysis`: provider 出力を shared filter の token のみに sanitize（quote/paren/演算子は消える）、件数・長さを bound、malformed は空 analysis に degrade、token/cost/model/version/prompt_hash を検証。raw model text を query に補間しない（compiler/escaping 境界経由のみ）。
 - expansion phase `derive_expansion_terms`: analysis の `proposed_terms` → `missed_facets` → `concepts` → `alternative_interpretations` を優先し、**shared indexable filter を通り、現在 query に無く、feedback evidence vocabulary に grounded な term のみ**採用。残り枠を `score_novel_terms`（`Σ tf*idf`）で充填。`reasoning=false` ablation では evidence のみ。
-- provenance: 各 round の `provider/model/version/real_reasoning/prompt_hash/request_digest/analysis_digest/counts/tokens/cost/malformed` を `expansion.rounds` に記録。ledger row には集約 `reasoning_provenance`（provider/model/version/prompt_hash/real_reasoning/reasoning_enabled/rounds_per_topic/tokens/cost/n_topics/measured）を追加し、privacy-safe 投影でも保持。raw output・document body は保存しない。
+- provenance: 各 round の `provider/model/version/real_reasoning/prompt_hash/request_digest/analysis_digest/counts/tokens/cost/malformed` を `expansion.rounds` に記録。ledger row には集約 `reasoning_provenance`（provider/model/version/prompt_hash/real_reasoning/reasoning_enabled/rounds_per_topic/analysis_rounds/malformed_rounds/tokens/cost/n_topics/measured）を追加し、privacy-safe 投影でも保持。raw output・document body は保存しない。
 
 ### 2.5 予算・evaluator `num_queries`・cache key
 
@@ -95,6 +96,24 @@ T3 凍結ファイル `configs/strategy-schema-v1.json` と T4 addendum は byte
 - **結果（synthetic, n=6, aggregate-only）**: baseline-none Hit@10 2/6、prf 4/6、thinkqe 正規 arm (r3, reasoning on, filter on, accumulate on) 6/6。reasoning on/off・redundancy filter・accumulate・rounds3/1 の各比較で +2/6 (+33.33pp、candidate-only 2 / baseline-only 0)。expansion_count/base_branch/branch_order/keep_base は Hit@10 で差なし（base-first は Hit@2/MRR@10 で expanded-first・no-base-branch より低い: 2/6 vs 6/6、MRR 0.5556 vs 1.0000 — fusion 順序の記述的観察）。全 arm budget 内・除外 0・error 0。
 - **limitations**: toy scale・fake ranking・stub reasoning (`real_reasoning=false`, tokens/cost 0)・real LLM 未測定・Hit@10 到達性のみ・#7/#8 の代替でない・held-out/本番を許可しない。
 
+### 3.2 Robust04 dev focused evaluation（local real reasoning model、2026-12-21 owner 承認）
+
+- **config/runner**: `configs/thinkqe-robust04-dev-v1.json` + `src/spotlight_lab/thinkqe_robust04.py`。live inventory (528,155 docs / 249 topics / 311,410 qrels rows / 17,412 positives / malformed 0 / qrels hash 一致)、dev-input hash、80/80 coverage を検証。corpus snapshot は frozen manifest `b903a62612afaa46` を使用（528k files の byte-level 再ハッシュは focused run では省略し report に明記）。
+- **protocol**: frozen 80 dev inputs からの score-free deterministic 10-input subset（seed 20261221, hash 順）。K=100、max_queries_per_topic=8、4 workers、101 paths、per-query timeout 60s、per-topic latency gate 300s。主指標 Hit@1、副次 Candidate Hit@100 / MRR@100 / nDCG@100 / Judged@100 / latency / queries。paired baseline-none。全 arm aggregate-only、errors/timeouts 0、held-out 未アクセス。
+- **arms**: baseline-none（現行 dev best）、prf-single-round、thinkqe-local（rounds=3, feedback_docs=5, expansion_count=2, expansion_terms=3, redundancy-filter/accumulate/keep-base/base-branch 有効, `reasoning_provider=local`）、thinkqe-local-reasoning-off ablation。
+- **結果（aggregate-only, n=10）**:
+
+  | arm | Hit@1 | Candidate Hit@100 | MRR@100 | nDCG@100 | Judged@100 | queries mean/max | latency mean s |
+  |---|---:|---:|---:|---:|---:|---:|---:|
+  | baseline-none | 0/10 | 2/10 | 0.0058 | 0.0050 | 0.0050 | 1.00/1 | 12.11 |
+  | prf-single-round | 0/10 | 1/10 | 0.0042 | 0.0034 | 0.0030 | 2.00/2 | 30.84 |
+  | thinkqe-local | 0/10 | 2/10 | 0.0058 | 0.0050 | 0.0050 | 5.00/5 | 97.82 |
+  | thinkqe-local-reasoning-off | 0/10 | 2/10 | 0.0058 | 0.0050 | 0.0050 | 5.00/5 | 41.24 |
+
+- **paired vs baseline-none**: thinkqe-local / reasoning-off は Hit@1 0/0/0/10、Hit@100 0/0/2/8（Δ 0pp, p=1.0）、MRR delta 0.0。PRF は Hit@100 0/1/1/8（Δ -10pp, p=1.0）、MRR delta -0.0017。
+- **reasoning provenance**: local model `qwen2.5-1.5b-instruct` (`qwen2.5-1.5b-instruct-q4_k_m`), `real_reasoning=true`, `prompt_hash=6c6b028a2435fe8c`, `analysis_rounds=30`, `malformed_rounds=0`, `tokens=38331`, `cost=0.0`, `n_topics=10`, `measured=true`。ablation は `provider=ablation`, `real_reasoning=false`, `tokens=0`。
+- **解釈/制限**: n=10 subset では実 local reasoning model は 30/30 rounds 有効な structured analysis を返したが、Hit@1/Hit@100/MRR は baseline と同値で改善なし。PRF は Candidate Hit@100 がわずかに低下。n=10・単一小型量子化 model・単一 run・共有 host index（実行中 `mds_stores` 高負荷）・Judged@100 0.5% のため一般化しない。latency は thinkqe-local が baseline の約8倍、reasoning-off の約2.4倍。詳細は research-report §3.11。
+
 ## 4. BDD タスク一覧と状態
 
 | ID | タスク（振る舞い単位） | 期待する振る舞い / 具体例 | 状態 |
@@ -113,7 +132,9 @@ T3 凍結ファイル `configs/strategy-schema-v1.json` と T4 addendum は byte
 | TK-12 | 検索予算・cache key 状態 | thinkqe rounds=2,C=1 branches で searches=`rounds+expansion_count=3`（base branch は round1 結果を再利用）、`num_queries=3`。cache 呼出し phase=`thinkqe-round-1`/`thinkqe-round-2`/`thinkqe-final`、feedback_state に round/used_docs/current_terms/accumulated/branch_index が入り round 間で異なる。`query_cache_key` は round/feedback state 変更で別 key | 完了 |
 | TK-13 | ledger privacy / provenance 保持 | thinkqe 行が `ledger.assert_privacy_safe` を通過。privacy-safe 投影は `queries`/`expansion` を落とし `reasoning_provenance` を保持（term/relpath を含まない）。skip 行に measured=false provenance | 完了 |
 | TK-14 | synthetic 評価 harness | 11 arms を決定的に実行、report.json/report.md は aggregate-only（per-topic row・relpath・term・topic id なし）、paired 集計と ablation を出力、再実行で完全一致、host adapter/subprocess を呼ばない | 完了 |
-| TK-15 | 文書化・検証 | plan / architecture D22-D26 / research-report §3.10, §5, §8, §9 / setup §11 / schema addendum 更新。`uv run pytest -q` 全通過（239 passed, 3 skipped）、`git diff --check` クリーン | 完了 |
+| TK-15 | 文書化・検証 | plan / architecture D22-D27 / research-report §3.10-§3.11, §5, §8, §9 / setup §11-§12 / schema addendum 更新。`uv run pytest -q` 全通過、`git diff --check` クリーン | 完了 |
+| TK-16 | local reasoning provider / privacy-safe transport | loopback URL のみ許可、非 loopback・credentials・base path なしを拒否。fake HTTP で request に relpath/ID が無いこと、malformed 空 analysis、bare term array 受理、prompt 上限・prompt_hash 変化、factory/schema `local` を検証。`real_reasoning=true` / tokens / cost=0 を provenance 記録 | 完了 |
+| TK-17 | focused Robust04 dev 評価（local real model） | `configs/thinkqe-robust04-dev-v1.json` + `thinkqe_robust04.py`。live inventory/qrels hash/dev-input hash/80-input coverage を検証し、score-free deterministic 10-input dev subset で baseline-none / prf / thinkqe-local / thinkqe-local-reasoning-off を同一条件で実行。aggregate-only 出力、paired 集計、reasoning provenance（analysis_rounds/malformed_rounds/tokens）、held-out 未アクセスを検証 | 完了 |
 
 ## 5. Plan Architect レビュー記録（同環境で実施）
 
@@ -128,17 +149,23 @@ T3 凍結ファイル `configs/strategy-schema-v1.json` と T4 addendum は byte
   5. 同一 query の重複検索を topic 内 memo で抑止（budget は実検索のみ計上、evaluator gate と整合）。
   6. privacy-safe ledger 投影で reasoning provenance が消える問題 → 集約 `reasoning_provenance` を top-level に保持。
   7. `check_budgets` が既存 rewriter の挙動を変えないよう、新規の検索予算検査は thinkqe のみに適用。
+  8. 小型 local model が keyed object ではなく bare term array を返す / 長い配列で truncation される問題 → `json_schema` 応答制約（5 keys 必須・各配列 maxItems 4・additionalProperties false）+ `max_tokens=512` + 上限明示 prompt + bare array fallback を追加。focused Robust04 pilot の `malformed_rounds` は 12/30（修正前）→ 0/30（修正後）になった。
+  9. evaluator の per-topic latency gate (`query_timeout_s`) が 30s のままでは 2–5 検索を行う multi-round arm が累積時間で disqualify される → focused protocol では per-query timeout 60s、per-topic gate 300s（5×60s）に分離。timeout は search wrapper で明示エラーにし、空結果として黙って採点しない。既存 exhaustive campaign の 30s budget は不変。
+  10. local provider の `prompt_hash` が固定 template id のみだった → local では system prompt と response schema を含む hash に変更し、prompt/schema 変更を provenance に反映。
+  11. reasoning provenance が malformed 率を集約していなかった → `analysis_rounds` / `malformed_rounds` を追加。
+  12. host の `mds_stores` が 750% CPU / load average 43 の高負荷で Spotlight query が 8–18s かかり、per-query timeout を超える事例があった → focused protocol の配置（n=10 subset, timeout 60s, topic gate 300s）を結果評価前に固定し、先行の未記録 partial run は結果に使っていない。
 
 ## 6. 検証結果
 
-- `uv run pytest -q`: 全テスト成功（既存 211 + 新規 test_thinkqe 22 + test_thinkqe_eval 6 = 239 passed, 3 skipped）。
+- `uv run pytest -q`: 全テスト成功（既存 239 + 新規 `test_thinkqe_local.py` 5 + `test_thinkqe_robust04.py` 2 = 246 passed, 3 skipped）。
 - `git diff --check`: クリーン。
-- `uv run python -m spotlight_lab.thinkqe_eval --out-dir results/thinkqe-synthetic-eval-v1` で結果を再生成可能（決定的、aggregate-only）。
-- 実 host corpus 検索・実データ探索・held-out アクセス・外部 push/comment は未実施。
+- `uv run python -m spotlight_lab.thinkqe_eval --out-dir results/thinkqe-synthetic-eval-v1` で synthetic 結果を再生成可能（決定的、aggregate-only）。
+- `uv run python -m spotlight_lab.thinkqe_robust04`（loopback local model + authorized workspace）で focused Robust04 dev 結果を再生成可能（aggregate-only; 既存 private cache があれば再利用）。
+- consumed held-out split / one-shot artifact は未アクセス。既存 campaign/config/evaluator/corpus/split/budget は不変。
 
-## 7. 残課題・要承認・未測定
+## 7. 残課題・未測定
 
-- **実 reasoning model の測定**: local model provider 実装と privacy-safe prompt transport の承認が必要。現状 `remote` は clean skip のみで、reasoning 効果は stub の synthetic 結果に限る（real reasoning の証拠ではない）。依存追加なしでは local model runtime を同梱できないため、実装は provider 注入インタフェースまで。
-- 実 host corpus / Robust04 での thinkqe 実行は別 campaign 承認事項（新 config/output path が必要。既存 frozen manifest・budget・結果は不変）。
+- **実 reasoning model の追加測定**: owner 承認済みの loopback local provider を実装し、focused Robust04 dev subset (n=10) で実 local model (`qwen2.5-1.5b-instruct-q4_k_m`, `real_reasoning=true`, malformed 0/30) を測定した。full 80 dev / より大型 model / 日本語 / 本番一般化は未測定。`remote` provider は引き続き未承認 transport のため clean skip のみ。
+- **性能**: focused n=10 では thinkqe-local は baseline と同指標（改善なし）、latency は baseline の約8倍、reasoning-off の約2.4倍。共有 host index と高負荷の影響を受けやすく、より多くの検索を伴う multi-round 設計のコストは大きい。
 - `search_space.rewriter` の grid 列挙は rewriter 名のみで params を表現できないため、thinkqe arm は明示 strategy JSON / 評価 config で定義する必要がある（必要なら将来 `rewriter_arms` 拡張を別 issue で）。
 - 多言語（日本語）での reasoning/expansion の実証は synthetic fixture 外は未実施。

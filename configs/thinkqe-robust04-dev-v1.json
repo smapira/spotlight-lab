@@ -1,0 +1,117 @@
+{
+  "campaign": "thinkqe-robust04-dev-v1",
+  "date": "2026-12-21",
+  "description": "Focused dev-only Robust04 evaluation of the ThinkQE-inspired iterative rewriter with a real local reasoning model (issue #9; owner-authorized local provider and independent evaluation protocol). No held-out access; no existing campaign/config/result changes.",
+  "base_manifest": "datasets/robust04_manifest.json",
+  "split": "dev",
+  "dev_subset": {
+    "size": 10,
+    "seed": 20261221,
+    "method": "score-free deterministic smallest sha256(seed:relpath) over the frozen 80-input dev split; full 80-dev inventory/qrels hashes and coverage are verified before subsetting; no held-out access"
+  },
+  "workspace": {
+    "cli_option": "--workspace",
+    "default": "~/Documents/kaseifu-benchmark",
+    "private_runs": "runs/thinkqe-robust04-dev-v1-run2",
+    "private_dev_inputs": "runs/spotlight-lab-private-dev-v1"
+  },
+  "execution": {
+    "k": 100,
+    "max_queries_per_topic": 8,
+    "max_search_workers": 4,
+    "max_search_paths": 101,
+    "query_timeout_s": 60.0,
+    "topic_latency_gate_s": 300.0,
+    "latency_gate_note": "Per-query adapter timeout is 60s (focused protocol under measured host Spotlight load; the older exhaustive campaign's 30s value is unchanged); the evaluator's per-topic latency gate is set to 300s (5 allowed searches x 60s) so multi-round/multi-branch arms are not disqualified by cumulative allowed-search time. Timeout queries are recorded as errors, not silently scored as empty.",
+    "fusion": "concat-dedup-first",
+    "unjudged_policy": "report-only"
+  },
+  "reasoning": {
+    "provider": "local",
+    "transport": "loopback-only OpenAI-compatible /chat/completions (stdlib urllib, no new dependency)",
+    "privacy": "The local provider sends only the ID-free bounded thinking request (query terms and anonymous <=512-char excerpts) to a loopback endpoint. No relpaths, document IDs, raw retrieval results, credentials, or private content leave the host. Non-loopback endpoints are refused. Prompt/model/token provenance is aggregate-only; no raw model output is persisted.",
+    "env": {
+      "url": "SPOTLIGHT_LAB_LOCAL_REASONING_URL",
+      "model": "SPOTLIGHT_LAB_LOCAL_REASONING_MODEL",
+      "model_version": "SPOTLIGHT_LAB_LOCAL_REASONING_MODEL_VERSION",
+      "timeout_s": "SPOTLIGHT_LAB_LOCAL_REASONING_TIMEOUT_S"
+    }
+  },
+  "protocol": {
+    "primary_metric": "Hit@1",
+    "secondary_metrics": ["Candidate Hit@100", "MRR@100", "nDCG@100", "Judged@100", "latency", "queries per topic"],
+    "latency_gate": "per-query timeout 60s (focused protocol under measured host load); per-topic cumulative gate 300s (5 allowed searches x 60s)",
+    "denominator": "evaluated deterministic 10-input dev subset of the frozen 80-input dev pilot; excluded/unscored inputs counted separately, never treated as misses",
+    "paired_comparison": "each arm paired against baseline-none on the same dev inputs; exact two-sided McNemar for Hit@1/Hit@100; aggregate-only output",
+    "heldout": "prohibited; consumed held-out split and one-shot artifact are not opened, scored, regenerated, or tuned from",
+    "selection": "descriptive evaluation only; no arm selection, no sealed/held-out evaluation, no production claim"
+  },
+  "arms": [
+    {
+      "arm": "baseline-none",
+      "family": "anchor",
+      "note": "current Robust04 dev deterministic best (filename+body/tfidf/3/FSName+TextContent/OR, single query)",
+      "strategy": {
+        "schema_version": 1, "source": ["filename", "body"], "extractor": "tfidf",
+        "max_terms": 3, "fields": ["kMDItemFSName", "kMDItemTextContent"],
+        "operator": "OR", "max_queries": 1, "match": "substring", "modifiers": "cd"
+      }
+    },
+    {
+      "arm": "prf-single-round",
+      "family": "existing-rewriter",
+      "note": "existing single-round PRF-inspired expansion on the same base strategy",
+      "strategy": {
+        "schema_version": 1, "source": ["filename", "body"], "extractor": "tfidf",
+        "max_terms": 3, "fields": ["kMDItemFSName", "kMDItemTextContent"],
+        "operator": "OR", "max_queries": 1, "match": "substring", "modifiers": "cd",
+        "rewriter": "prf",
+        "rewriter_params": {"feedback_docs": 3, "expansion_terms": 3}
+      }
+    },
+    {
+      "arm": "thinkqe-local",
+      "family": "thinkqe",
+      "note": "ThinkQE-inspired arm: 3 rounds, 5 feedback docs, 2 expansions of 3 terms per round, redundancy filter, accumulation, base retention, base+expanded branches, real local reasoning model",
+      "strategy": {
+        "schema_version": 1, "source": ["filename", "body"], "extractor": "tfidf",
+        "max_terms": 3, "fields": ["kMDItemFSName", "kMDItemTextContent"],
+        "operator": "OR", "max_queries": 5, "match": "substring", "modifiers": "cd",
+        "query_mode": "rewriter-branches", "rewriter": "thinkqe",
+        "rewriter_params": {
+          "rounds": 3, "feedback_docs": 5, "expansion_terms": 3,
+          "expansion_count": 2, "redundancy_filter": true, "accumulate": true,
+          "keep_base": true, "base_branch": true, "branch_order": "base-first",
+          "fusion": "concat-dedup-first", "reasoning": true,
+          "reasoning_provider": "local"
+        }
+      }
+    },
+    {
+      "arm": "thinkqe-local-reasoning-off",
+      "family": "thinkqe-ablation",
+      "note": "same ThinkQE-inspired arm with the reasoning phase bypassed (evidence-only expansion); real model not called",
+      "strategy": {
+        "schema_version": 1, "source": ["filename", "body"], "extractor": "tfidf",
+        "max_terms": 3, "fields": ["kMDItemFSName", "kMDItemTextContent"],
+        "operator": "OR", "max_queries": 5, "match": "substring", "modifiers": "cd",
+        "query_mode": "rewriter-branches", "rewriter": "thinkqe",
+        "rewriter_params": {
+          "rounds": 3, "feedback_docs": 5, "expansion_terms": 3,
+          "expansion_count": 2, "redundancy_filter": true, "accumulate": true,
+          "keep_base": true, "base_branch": true, "branch_order": "base-first",
+          "fusion": "concat-dedup-first", "reasoning": false,
+          "reasoning_provider": "local"
+        }
+      }
+    }
+  ],
+  "limitations": [
+    "Descriptive dev-only evaluation on a score-free deterministic 10-input subset of the frozen 80-input dev pilot (full 80-dev hashes and coverage verified before subsetting); n=10, not a held-out or production claim.",
+    "Real reasoning is a small local instruction model (Qwen2.5-1.5B-Instruct Q4_K_M behind llama.cpp); larger/other models may behave differently, and structured-output compliance is limited.",
+    "Spotlight uses the shared host index; scoped queries do not constitute an isolated index.",
+    "Reasoning token cost is zero (local inference); latency includes local model generation and Spotlight search time and is not a controlled end-to-end comparison across machines.",
+    "No general superiority claim is made; paired uncertainty is reported only as aggregate counts and exact McNemar p-values.",
+    "Per-query adapter timeout is 60s and the per-topic latency gate is 300s (5 x 60s) for this focused protocol under the measured host Spotlight load; multi-round/multi-branch arms legitimately issue up to 5 searches per topic. Timeout/error topics are counted as errors and excluded from paired comparisons, not silently treated as misses."
+  ]
+}
