@@ -181,6 +181,18 @@ def validate_proposal(proposal: Proposal, allowed_space: dict | None = None) -> 
 
 
 def _check_within_space(normalized: dict, space: dict) -> None:
+    design = (space or {}).get("design")
+    if design:
+        from . import compiler as compiler_mod
+
+        allowed_hashes = {
+            compiler_mod.strategy_hash(strategy)
+            for strategy in enumerate_space(space)
+        }
+        if compiler_mod.strategy_hash(normalized) not in allowed_hashes:
+            raise ValueError("proposal strategy is outside the declared matrix")
+        return
+
     # ``rewriter`` is optional in the space: pre-T4 spaces without that dim
     # accept any declared rewriter (campaign budgets are still enforced),
     # while T4 contrast spaces pin it to the arms under test.
@@ -305,8 +317,17 @@ def enumerate_space(space: dict) -> list:
     """Grid enumeration in config order (deterministic).
 
     The T4 ``rewriter`` dim is optional and enumerates slowest (outermost),
-    so contrast spaces list arms in config order."""
+    so contrast spaces list arms in config order. A versioned matrix design
+    may instead provide an explicit deterministic strategy sequence."""
     from . import compiler as compiler_mod
+
+    design = (space or {}).get("design")
+    if design:
+        from . import robust04_matrix
+
+        if design != robust04_matrix.DESIGN_ID:
+            raise ValueError(f"unknown search matrix design: {design!r}")
+        return robust04_matrix.build_search_matrix()
 
     dims = ["source", "extractor", "max_terms", "fields", "operator",
             "max_queries"]

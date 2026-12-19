@@ -5,7 +5,6 @@ from __future__ import annotations
 import argparse
 from functools import partial
 import json
-import os
 import platform
 import subprocess
 import sys
@@ -169,6 +168,11 @@ def build_parser() -> argparse.ArgumentParser:
                      help="Base benchmark manifest (default: from optimize config).")
     opt.add_argument("--root", default=None,
                      help="Benchmark corpus root (default: <volume>/benchmark).")
+    opt.add_argument(
+        "--workspace",
+        default=None,
+        help="Kaseifu-style workspace root (default: ~/Documents/kaseifu-benchmark).",
+    )
     opt.add_argument("--members", default=None,
                      help="Member table (default: configured private input or fallback).")
     opt.add_argument("--qrels-dev", default=None,
@@ -219,7 +223,7 @@ def build_parser() -> argparse.ArgumentParser:
     heldout.add_argument(
         "--idf-cache",
         default=None,
-        help="The matching dev global-IDF cache (or ROBUST04_IDF_CACHE).",
+        help="The matching dev global-IDF cache outside the repository and corpus.",
     )
     heldout.add_argument("--engine", choices=("auto", "ir-measures", "stdlib"),
                          default="auto")
@@ -618,37 +622,48 @@ def run_optimize(args) -> int:
             optimize_config.get("max_search_workers") != manifest_workers):
         print("optimize-refused: config and manifest search worker limits differ")
         return 2
-    private_inputs = optimize_config.get("private_inputs") or {}
-
-    def configured_input(arg_value, env_key, fallback=None):
-        env_name = private_inputs.get(env_key)
-        return (
-            arg_value
-            or (os.environ.get(env_name) if isinstance(env_name, str) else None)
-            or fallback
+    workspace_config = optimize_config.get("workspace") or {}
+    workspace_value = (
+        args.workspace
+        or workspace_config.get("default")
+        or str(Path.home() / "Documents" / "kaseifu-benchmark")
+    )
+    workspace_root = Path(workspace_value).expanduser()
+    workspace_runs = workspace_root / "runs"
+    members_path = (
+        args.members
+        or (
+            workspace_runs / "spotlight-lab-private-dev-v1" / "members_dev.json"
+            if privacy_safe_outputs else "datasets/benchmark_fallback_members.json"
         )
-
-    members_path = configured_input(
-        args.members,
-        "members_env",
-        None if privacy_safe_outputs else "datasets/benchmark_fallback_members.json",
     )
-    qrels_dev_path = configured_input(
-        args.qrels_dev,
-        "qrels_dev_env",
-        None if privacy_safe_outputs else "datasets/benchmark_fallback_qrels_dev.json",
+    qrels_dev_path = (
+        args.qrels_dev
+        or (
+            workspace_runs / "spotlight-lab-private-dev-v1" / "qrels_dev.json"
+            if privacy_safe_outputs else "datasets/benchmark_fallback_qrels_dev.json"
+        )
     )
-    corpus_root = configured_input(
-        args.root,
-        "corpus_root_env",
-        base_manifest.get("corpus_root")
-        or (None if privacy_safe_outputs else default_benchmark_root()),
+    corpus_root = (
+        args.root
+        or (
+            workspace_root / "corpus"
+            if privacy_safe_outputs else (
+                base_manifest.get("corpus_root") or default_benchmark_root()
+            )
+        )
     )
     if not members_path or not qrels_dev_path or not corpus_root:
         print("optimize-refused: private corpus, members, and dev qrels inputs "
               "must be supplied by config environment or explicit options")
         return 2
-    idf_cache_option = configured_input(args.idf_cache, "idf_cache_env")
+    idf_cache_option = (
+        args.idf_cache
+        or (
+            workspace_runs / "robust04-full-cartesian-dev-v1" / "idf-cache.json"
+            if privacy_safe_outputs else None
+        )
+    )
     if privacy_safe_outputs and not idf_cache_option:
         print("optimize-refused: private campaigns require a shared --idf-cache "
               "outside the repository and corpus")
@@ -792,7 +807,7 @@ def run_optimize(args) -> int:
 def run_robust04_heldout(args) -> int:
     from . import robust04_heldout as heldout_mod
 
-    idf_cache_path = args.idf_cache or os.environ.get("ROBUST04_IDF_CACHE")
+    idf_cache_path = args.idf_cache
     if not idf_cache_path:
         print("robust04-heldout-refused: the dev IDF cache is required")
         return 2

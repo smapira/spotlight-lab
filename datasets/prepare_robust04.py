@@ -7,9 +7,7 @@ filenames, qrels rows, and identifiers are never included in its output.
 
 Example:
     python datasets/prepare_robust04.py \
-        --authorized-root "$ROBUST04_WORKSPACE" \
-        --corpus-root "$ROBUST04_CORPUS" \
-        --qrels-file "$ROBUST04_QRELS"
+        --workspace "$HOME/Documents/kaseifu-benchmark"
 
 An inventory verification is not campaign readiness. The scoring universe is
 the set of qrels-labeled topics; an official source topic absent from qrels is
@@ -201,14 +199,36 @@ def validate_inventory(
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--authorized-root", required=True)
-    parser.add_argument("--corpus-root", required=True)
-    parser.add_argument("--qrels-file", required=True)
+    conventional_workspace = Path.home() / "Documents" / "kaseifu-benchmark"
+    parser.add_argument(
+        "--workspace",
+        default=None,
+        help="Kaseifu-style workspace root (default when present: ~/Documents/kaseifu-benchmark).",
+    )
+    parser.add_argument("--authorized-root")
+    parser.add_argument("--corpus-root")
+    parser.add_argument("--qrels-file")
     args = parser.parse_args(argv)
+    workspace_option = args.workspace
+    if (workspace_option is None and not any(
+            (args.authorized_root, args.corpus_root, args.qrels_file))
+            and conventional_workspace.is_dir()):
+        workspace_option = str(conventional_workspace)
+    if workspace_option:
+        workspace = Path(workspace_option).expanduser()
+        authorized_root = workspace
+        corpus_root = workspace / "corpus"
+        qrels_file = workspace / "datasets" / "robust04" / "qrels.robust2004.txt"
+    elif args.authorized_root and args.corpus_root and args.qrels_file:
+        authorized_root = args.authorized_root
+        corpus_root = args.corpus_root
+        qrels_file = args.qrels_file
+    else:
+        parser.error("supply --workspace or all three explicit source paths")
     result = validate_inventory(
-        args.authorized_root,
-        args.corpus_root,
-        args.qrels_file,
+        authorized_root,
+        corpus_root,
+        qrels_file,
     )
     print(json.dumps(result, sort_keys=True))
     return 0 if result["status"] == "inventory-verified" else 2

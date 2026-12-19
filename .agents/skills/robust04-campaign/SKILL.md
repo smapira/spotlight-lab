@@ -1,6 +1,6 @@
 ---
 name: robust04-campaign
-description: Validate and run the locally authorized TREC Robust04 benchmark using the existing host corpus and scoped Spotlight queries. Use when preparing the Robust04 manifest, implementing its validator, or running its separate benchmark campaign.
+description: Validate, run, and correctly report the locally authorized TREC Robust04 benchmark using the existing host corpus and scoped Spotlight queries, including split-aware paired comparisons.
 ---
 
 # Work with the existing Robust04 data
@@ -21,9 +21,13 @@ evaluation that answers:
 > baseline under the same candidate and query budgets, and does the frozen
 > strategy retain its result on held-out inputs?
 
-Use the project's frozen primary metric (Hit@100), with MRR@100 as the
-predeclared tie-breaker. Do not promise an improvement: a valid result may be
-positive, negative, or inconclusive. Definition of done:
+For the exhaustive dev search, select by **Hit@1 first**, report Candidate
+Hit@K (not conventional Recall@K), and retain Hit@100 as a secondary diagnostic.
+Use MRR@100, fewer errors/timeouts, and lower successful-input latency as later
+tie-breakers. The already-consumed
+held-out result is historical and must not be opened, regenerated, scored, or
+rerun. Do not promise an improvement: a valid result may be positive, negative,
+or inconclusive. Definition of done for the current dev assignment:
 
 1. The data source, qrels hash, document/topic universe, derivation, and
    topic-level split are verified and frozen in a separate Robust04 campaign.
@@ -34,8 +38,9 @@ positive, negative, or inconclusive. Definition of done:
    campaign as unscored.
 3. The predeclared baseline and frozen candidate are compared on dev without
    changing the evaluator, labels, corpus, or budget.
-4. After the protocol and candidate are fixed, a single held-out evaluation is
-   run only when separately authorized. Do not tune from held-out results.
+4. Stream every compiler-validated non-LLM strategy through dev scoring, with
+   stable ordinal IDs, exact-result caching, and durable resumable shard
+   checkpoints. No trial or time cap may silently truncate the target.
 5. A report states the comparison and uncertainty, data/index scope, failures,
    and limitations using aggregate-only information. The conclusion explicitly
    says whether the synthetic-corpus result generalized, did not generalize, or
@@ -46,11 +51,52 @@ the fallback-validated strategy for Robust04-derived use—not automatic
 production approval. The campaign uses deterministic local code and Spotlight;
 LLM rewriting is not part of this goal.
 
+## Split-aware comparison and reporting
+
+- **Dev and held-out answer different questions.** Dev is used to compare and
+  select strategies, so its selected best score is selection-optimistic.
+  Held-out inputs are topic-disjoint and stay unused until the strategy and
+  protocol are frozen. Do not describe a difference between the dev and
+  held-out aggregate rates as a measured decline on the same inputs.
+- Report binary hit outcomes with both the numerator/denominator and the rate
+  (`hits / evaluated inputs`), plus the percentage-point difference. Hit@K is
+  already a proportion; do not log-transform hit counts or rates. Different
+  denominators affect uncertainty: one hit is 1.25 percentage points at n=80
+  and 5 points at n=20.
+- Compare baseline and candidate **within the same split**, pairing outcomes
+  for each input. For Hit@K and Hit@1, retain only aggregate counts for
+  candidate-only hits, baseline-only hits, both-hit, neither-hit, paired
+  difference, and exact two-sided McNemar p-value. For MRR@K, report the
+  per-input paired mean difference and candidate-better/baseline-better/tie
+  counts. Missing or unscored inputs are excluded and counted, never treated
+  as misses.
+- Keep every report privacy-safe: persist aggregate cross-tabs only, never
+  topic/document IDs, per-input rows, rankings, or qrels. The current scorer
+  emits these aggregates for future authorized held-out runs. The existing
+  one-shot artifact predates paired output and must not be edited or rerun.
+- The Kaseifu README's historical Hit@1 values (TF-IDF 0.40, BM25 0.44) are
+  aspirational numerical references, not same-condition controls. The current
+  current exhaustive Robust04 D2D search uses Hit@1 as its primary metric and
+  reports Candidate Hit@K and Hit@100 secondarily;
+  baseline and selected candidate each scored 0/80 on dev and 0/20 on held-out.
+  Do not claim that a value near a reference on another benchmark establishes
+  equivalent performance.
+- The historical four-strategy grid and the 99-row axial/pairwise matrix are
+  not the exhaustive completion target. The full declared product is 15 source
+  subsets × 2 extractors × 32 `max_terms` × 255 nonempty field subsets × 2
+  operators × 8 `max_queries` × 5 match modes × 4 modifiers × 81 valid local
+  rewriter arm/parameter combinations. Validate domains with the compiler and
+  campaign budget; stream the product instead of materializing it.
+- TF-IDF weights rank extracted terms only; no term, field, or ranking weights
+  are passed to Spotlight, whose internal ranking weights are not exposed.
+
 ## Data locations and handling
 
-- Corpus: `$ROBUST04_CORPUS`
-- qrels: `$ROBUST04_QRELS`
-- D2D source manifest: `$ROBUST04_MANIFESTS/d2d-seed42-100.json`
+- Workspace root: `--workspace <root>`; default
+  `~/Documents/kaseifu-benchmark`
+- Corpus: `<workspace>/corpus`
+- qrels: `<workspace>/datasets/robust04/qrels.robust2004.txt`
+- D2D source manifest: `<workspace>/manifests/d2d-seed42-100.json`
 - Project manifest: `datasets/robust04_manifest.json`
 - Preparation entry point: `datasets/prepare_robust04.py`
 
@@ -83,7 +129,7 @@ Recheck the following when starting work; prior observations can become stale:
    The campaign scoring universe is therefore the 249 qrels-labeled topics;
    exclude the one unscorable topic and never impute it as nonrelevant.
 4. Scope all search commands as
-   `mdfind -onlyin "$ROBUST04_CORPUS" ...`.
+   `mdfind -onlyin "<workspace>/corpus" ...`.
    Never use an unscoped search. The last preflight found 528,155 `.txt` files
    and 528,155 scoped `public.plain-text` results; repeat the count and test
    body-search positive controls before claiming content coverage.
@@ -124,32 +170,19 @@ eligible-input coverage both pass. Use a new output directory for aggregate
 campaign artifacts; do not overwrite fallback results, sealed records, or
 existing Kaseifu manifests.
 
-For dev optimization, use a separate fresh `--out-dir` for each proposer
-(`grid`, `random`, and `stub`). A shared global IDF cache can avoid rebuilding
-document frequencies for each proposer: pass the same `--idf-cache` path to
-each run, outside both the repository and corpus. The cache contains
-body-derived terms, is restricted data, and must remain owner-only; never
-commit, print, or place it in the corpus. A cache is valid only for the exact
-corpus snapshot and IDF algorithm version that created it. Topic query
-concurrency defaults to one and may be bounded with the campaign's
-`max_search_workers`.
-That worker cap is per optimizer process; run the proposer commands
-sequentially unless an explicitly reviewed total concurrency budget allows
-multiple processes.
-The current Robust04 config freezes four workers, and held-out reads the same
-worker count from the manifest so latency comparisons use the same contention
-policy.
-The held-out scorer must load this same dev cache without rebuilding it.
-Robust04 dev and held-out searches cap parsing to the manifest's
-`max_search_paths` unique scoped paths per query (expected `k+1`), preserving
-Spotlight's observed order; the general Spotlight adapter remains unbounded by
-default. With this cap, measured search latency is time to the capped number
-of unique in-root results (top-k latency), not time to enumerate every match;
-compare latency only under the same cap and worker policy.
-The Robust04 optimizer config reads private paths from
-`ROBUST04_CORPUS`, `ROBUST04_D2D_MEMBERS_DEV`, `ROBUST04_D2D_QRELS_DEV`, and
-`ROBUST04_IDF_CACHE`; keep their values in the process environment, not in
-committed config.
+Run the full search with
+`uv run python -m spotlight_lab.robust04_exhaustive --workspace <root>`.
+If omitted, the documented Kaseifu workspace convention is used. The runner
+preflights and generates only dev inputs, creates/reuses a snapshot-bound
+owner-only IDF cache, and keeps the query cache and checkpoints under the
+workspace's `runs/`. There are no `ROBUST04_*` environment variables to set.
+Use four per-input workers, 101 scoped paths, and the frozen 30-second timeout.
+Search latency is time to the capped number of unique in-root results, not time
+to enumerate every match. Spotlight results, input IDs, query terms, and raw
+rankings remain private. Each strategy outcome contributes to durable
+cumulative shard aggregates; the append-only ledger stores checkpoint
+summaries and the selected best/paired aggregate, never per-input or
+per-strategy result rows.
 
 ## Safe execution order
 
@@ -158,12 +191,11 @@ committed config.
    tests covering privacy and topic separation.
 3. Confirm the adapter can use the existing corpus root without writing there;
    persist only privacy-safe aggregate results.
-4. Build/reuse one private IDF cache for the verified corpus snapshot, then run
-   grid, seeded-random, and deterministic stub with the same frozen budgets
-   and distinct fresh output directories.
-5. Run the held-out comparison once using the privacy-safe scorer only after
-   the protocol and one-shot test authorization are explicit.
-6. Report counts, hashes, metrics, limitations, and whether coverage passed.
+4. Generate/verify only private dev artifacts and a compatible IDF cache.
+5. Run/resume each requested full-search shard; verify the shard union and
+   completed count against the compiler-validated total.
+6. Report counts, metrics, cache totals, limitations, and coverage. Never
+   access the consumed held-out data or one-shot artifact.
 
 Stop on hash mismatch, unexpected source changes, partial indexing, attempted
 source writes, or any output that could expose restricted data. Do not infer

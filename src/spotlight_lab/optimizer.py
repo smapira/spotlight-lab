@@ -50,6 +50,8 @@ def default_search_space() -> dict:
 
 
 def space_size(space: dict) -> int:
+    if (space or {}).get("design"):
+        return len(proposer_mod.enumerate_space(space))
     n = 1
     for dim in ("source", "extractor", "max_terms", "fields", "operator",
                 "max_queries", "rewriter"):
@@ -88,9 +90,13 @@ def load_campaign_config(path) -> dict:
             and (type(max_search_paths) is not int or max_search_paths <= 0)):
         raise ValueError("max_search_paths must be a positive integer")
     space = raw["search_space"]
-    for dim in ("source", "extractor", "max_terms", "fields", "operator", "max_queries"):
-        if dim not in space or not space[dim]:
-            raise ValueError(f"search_space missing/empty dimension: {dim}")
+    if space.get("design"):
+        if len(proposer_mod.enumerate_space(space)) == 0:
+            raise ValueError("search_space design enumerates to nothing")
+    else:
+        for dim in ("source", "extractor", "max_terms", "fields", "operator", "max_queries"):
+            if dim not in space or not space[dim]:
+                raise ValueError(f"search_space missing/empty dimension: {dim}")
     # T4-01 optional dim: when present it must list known rewriter arms.
     if "rewriter" in space:
         if not space["rewriter"]:
@@ -139,6 +145,7 @@ def _execute_strategy(
     idf: dict | None = None,
     pseudodoc_provider=None,
     max_search_workers: int = 1,
+    search_cache=None,
 ) -> tuple:
     """Run one strategy over all dev topics.
 
@@ -196,11 +203,23 @@ def _execute_strategy(
             pseudo_digest = ""
             n_searches = 0
             search_latency = 0.0
+
+            def search(query, phase, feedback_state=None):
+                if search_cache is None:
+                    return _search_once(search_fn, root_path, query)
+                return search_cache.search(
+                    root_path,
+                    query,
+                    source=source,
+                    phase=phase,
+                    feedback_state=feedback_state,
+                )
+
             if rewriter == rewriters_mod.REWRITER_PRF:
                 base_compiled = compiler_mod.compile_strategy(strategy, base_terms)
                 initial_ranking: list = []
                 for query in base_compiled:
-                    rels, latency = _search_once(search_fn, root_path, query)
+                    rels, latency = search(query, "prf-initial")
                     n_searches += 1
                     search_latency += latency
                     for rel in rels:
@@ -216,6 +235,10 @@ def _execute_strategy(
                     base_terms,
                     [corpus_texts[r] for r in feedback_docs],
                     idf, int(params.get("expansion_terms", 3)))
+                feedback_state = {
+                    "feedback_docs": feedback_docs,
+                    "expansion_terms": expansion_terms,
+                }
                 for term in expansion_terms:
                     if term not in final_terms:
                         final_terms.append(term)
@@ -235,12 +258,26 @@ def _execute_strategy(
                     if term not in final_terms:
                         final_terms.append(term)
             gen_s = time.monotonic() - gen_started
+            final_terms = final_terms[:compiler_mod.MAX_TERMS_LIMIT]
             final_strategy = dict(normalized, max_terms=max(1, len(final_terms)) or 1)
             compiled = compiler_mod.compile_strategy(final_strategy, final_terms)
             per_topic_ranking: list = []
             seen: set = set()
             for query in compiled:
-                rels, step_latency = _search_once(search_fn, root_path, query)
+                if rewriter == rewriters_mod.REWRITER_PRF:
+                    phase = "prf-final"
+                    cache_state = feedback_state
+                elif rewriter in (rewriters_mod.REWRITER_Q2D_DISTILL,
+                                  rewriters_mod.REWRITER_Q2D_NAIVE):
+                    phase = "q2d-final"
+                    cache_state = {
+                        "pseudo_digest": pseudo_digest,
+                        "expansion_terms": expansion_terms,
+                    }
+                else:
+                    phase = "single"
+                    cache_state = None
+                rels, step_latency = search(query, phase, cache_state)
                 n_searches += 1
                 search_latency += step_latency
                 for rel in rels:
@@ -270,7 +307,8 @@ def _execute_strategy(
                 expansion,
             )
         except Exception as exc:  # defensive: per-topic crash, not campaign crash
-            if isinstance(exc, rewriters_mod.LLMUnavailableError):
+            if (isinstance(exc, rewriters_mod.LLMUnavailableError)
+                    or getattr(exc, "campaign_fatal", False)):
                 raise
             error = f"{type(exc).__name__}: {exc}"
             return (
@@ -344,6 +382,124 @@ def _score_rankings(
     return evaluator_mod.evaluate_campaign(campaign, config, use_ir_measures=use_ir_measures)
 
 
+def _paired_baseline_comparison(
+    baseline_rows: list[dict],
+    candidate_rows: list[dict],
+    *,
+    k: int,
+    baseline_error_ids: set | None = None,
+    candidate_error_ids: set | None = None,
+) -> dict:
+    """Summarize paired dev outcomes without persisting input-level rows."""
+    baseline_by_id = {
+        row["topic_id"]: row for row in baseline_rows
+        if isinstance(row, dict) and "topic_id" in row
+    }
+    candidate_by_id = {
+        row["topic_id"]: row for row in candidate_rows
+        if isinstance(row, dict) and "topic_id" in row
+    }
+    topic_ids = tuple(baseline_by_id)
+    baseline_error_ids = baseline_error_ids or set()
+    candidate_error_ids = candidate_error_ids or set()
+    metrics = (("Hit@100", f"Hit@{k}"), ("Hit@1", "Hit@1"))
+    hit_results = {}
+    mrr_deltas = []
+    mrr_wins = {"candidate_better": 0, "baseline_better": 0, "ties": 0}
+    eligible = 0
+    excluded = 0
+    for topic_id in topic_ids:
+        baseline = baseline_by_id[topic_id]
+        candidate = candidate_by_id.get(topic_id)
+        if (candidate is None or baseline.get("status") != "scored"
+                or candidate.get("status") != "scored"
+                or topic_id in baseline_error_ids
+                or topic_id in candidate_error_ids):
+            excluded += 1
+            continue
+        eligible += 1
+        baseline_metrics = baseline.get("metrics", {})
+        candidate_metrics = candidate.get("metrics", {})
+        baseline_mrr = baseline_metrics.get(f"MRR@{k}")
+        candidate_mrr = candidate_metrics.get(f"MRR@{k}")
+        if (isinstance(baseline_mrr, (int, float))
+                and math.isfinite(baseline_mrr)
+                and isinstance(candidate_mrr, (int, float))
+                and math.isfinite(candidate_mrr)):
+            delta = float(candidate_mrr) - float(baseline_mrr)
+            mrr_deltas.append(delta)
+            if delta > 0:
+                mrr_wins["candidate_better"] += 1
+            elif delta < 0:
+                mrr_wins["baseline_better"] += 1
+            else:
+                mrr_wins["ties"] += 1
+    for label, metric in metrics:
+        counts = {
+            "candidate_only_hits": 0,
+            "baseline_only_hits": 0,
+            "both_hit": 0,
+            "neither_hit": 0,
+        }
+        deltas = []
+        metric_excluded = 0
+        for topic_id in topic_ids:
+            baseline = baseline_by_id[topic_id]
+            candidate = candidate_by_id.get(topic_id)
+            if (candidate is None or baseline.get("status") != "scored"
+                    or candidate.get("status") != "scored"
+                    or topic_id in baseline_error_ids
+                    or topic_id in candidate_error_ids):
+                continue
+            baseline_value = baseline.get("metrics", {}).get(metric)
+            candidate_value = candidate.get("metrics", {}).get(metric)
+            if not all(isinstance(value, (int, float)) and math.isfinite(value)
+                       for value in (baseline_value, candidate_value)):
+                metric_excluded += 1
+                continue
+            baseline_hit = baseline_value > 0
+            candidate_hit = candidate_value > 0
+            if baseline_hit and candidate_hit:
+                counts["both_hit"] += 1
+            elif candidate_hit:
+                counts["candidate_only_hits"] += 1
+            elif baseline_hit:
+                counts["baseline_only_hits"] += 1
+            else:
+                counts["neither_hit"] += 1
+            deltas.append(int(candidate_hit) - int(baseline_hit))
+        discordant = counts["candidate_only_hits"] + counts["baseline_only_hits"]
+        tail = min(counts["candidate_only_hits"], counts["baseline_only_hits"])
+        exact_p = (
+            min(1.0, 2.0 * sum(
+                math.comb(discordant, i) for i in range(tail + 1)
+            ) / (2 ** discordant))
+            if deltas else None
+        )
+        hit_results[label] = {
+            "n_paired": len(deltas),
+            "excluded": len(topic_ids) - len(deltas),
+            **counts,
+            "paired_delta": sum(deltas) / len(deltas) if deltas else None,
+            "mcnemar_exact_two_sided_p": exact_p,
+            "missing_metric": metric_excluded,
+        }
+    return {
+        "n_paired": eligible,
+        "excluded": excluded,
+        "hit_at_100": hit_results["Hit@100"],
+        "hit_at_1": hit_results["Hit@1"],
+        "mrr_at_100": {
+            **mrr_wins,
+            "n_paired": len(mrr_deltas),
+            "excluded": len(topic_ids) - len(mrr_deltas),
+            "mean_paired_delta": (
+                sum(mrr_deltas) / len(mrr_deltas) if mrr_deltas else None
+            ),
+        },
+    }
+
+
 def _constraints_pass(scored: dict) -> tuple:
     """Return (ok, reason): no exclusions/disqualifications allowed."""
     if scored.get("n_excluded_or_disqualified"):
@@ -392,6 +548,9 @@ def run_campaign(
 
     if optimize_config.get("split") != "dev":
         raise ValueError("optimizer runs on dev only")
+    if (optimize_config.get("search_space", {}).get("design")
+            and proposer_name != "grid"):
+        raise ValueError("versioned matrix designs require the deterministic grid proposer")
     max_search_workers = optimize_config.get("max_search_workers", 1)
     if type(max_search_workers) is not int or not 1 <= max_search_workers <= MAX_SEARCH_WORKERS:
         raise ValueError(
@@ -439,6 +598,7 @@ def run_campaign(
     best_trial: int | None = None
     cost_total = sum(float(r.get("cost", 0.0)) for r in rows)
     accepted_row = ledger_mod.best_accepted(rows)
+    baseline_topic_rows = None
     if accepted_row is not None:
         best_strategy = compiler_mod.validate_strategy(accepted_row["strategy"])
         best_scored = _metrics_from_ledger_row(accepted_row)
@@ -471,6 +631,7 @@ def run_campaign(
             rankings, latencies, dev_qrels, base_manifest,
             corpus_snapshot=corpus_snapshot, coverage=coverage,
             use_ir_measures=use_ir_measures, num_queries=per_topic_queries)
+        baseline_topic_rows = scored.get("topics", [])
         entry = {
             "trial_id": 0,
             "timestamp": datetime.datetime.now(datetime.timezone.utc).isoformat(),
@@ -642,6 +803,13 @@ def run_campaign(
             trial_index += 1
             continue
         ok, constraint_reason = _constraints_pass(scored)
+        paired_comparison = (
+            _paired_baseline_comparison(
+                baseline_topic_rows, scored.get("topics", []), k=k)
+            if baseline_topic_rows is not None else {
+                "status": "unavailable_baseline_input_rows_not_retained"
+            }
+        )
         candidate_view = {"aggregate": scored["aggregate"], "latency_s": scored["latency_s"]}
         best_view = {"aggregate": best_scored["aggregate"], "latency_s": best_scored.get("latency_s", {"mean": 0.0})} if isinstance(best_scored, dict) and "aggregate" in best_scored else None
         if not ok:
@@ -673,7 +841,8 @@ def run_campaign(
             "metrics": {"aggregate": scored.get("aggregate", {}), "n_scored": scored.get("n_scored"),
                         "n_excluded_or_disqualified": scored.get("n_excluded_or_disqualified"),
                         "exclusions_by_reason": scored.get("exclusions_by_reason", {}),
-                        "metric_engine": scored.get("metric_engine", {})},
+                        "metric_engine": scored.get("metric_engine", {}),
+                        "paired_baseline_comparison": paired_comparison},
             "latency_s": scored.get("latency_s", {}),
             "model": proposal.model,
             "model_version": proposal.model_version,
@@ -763,7 +932,8 @@ def _privacy_safe_ledger_entry(entry: dict) -> dict:
     aggregate_metrics = {
         key: metrics[key]
         for key in ("aggregate", "n_scored", "n_excluded_or_disqualified",
-                    "exclusions_by_reason", "metric_engine")
+                    "exclusions_by_reason", "metric_engine",
+                    "paired_baseline_comparison")
         if key in metrics
     }
     dataset = entry.get("dataset") or {}

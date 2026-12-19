@@ -1,6 +1,7 @@
 """T3-03 optimizer tests. Offline; fake adapter, stdlib metrics."""
 
 import json
+import itertools
 import re
 import threading
 import time
@@ -8,7 +9,7 @@ from pathlib import Path
 
 import pytest
 
-from spotlight_lab import benchmark, compiler, ledger, optimizer
+from spotlight_lab import benchmark, compiler, ledger, optimizer, robust04_matrix
 from spotlight_lab.spotlight import SearchResult
 
 BASELINE = {
@@ -216,6 +217,119 @@ def test_dev_only_and_budget_config_required(tmp_path):
         optimizer.load_campaign_config(path)
 
 
+def test_robust04_expanded_matrix_covers_declared_axes_and_selected_pairs():
+    matrix = robust04_matrix.build_search_matrix()
+    hashes = [compiler.strategy_hash(strategy) for strategy in matrix]
+    summary = robust04_matrix.design_summary()
+
+    assert len(matrix) == 99
+    assert len(set(hashes)) == 99
+    assert summary["usable_design_product"] == 161280
+    assert summary["schema_values_product"] == 9792000
+    assert {strategy["max_terms"] for strategy in matrix} == set(range(1, 33))
+    assert {strategy["extractor"] for strategy in matrix} == {"tokens", "tfidf"}
+    assert {strategy["operator"] for strategy in matrix} == {"AND", "OR"}
+    assert {strategy["match"] for strategy in matrix} == set(compiler.ALLOWED_MATCHES)
+    assert {strategy["modifiers"] for strategy in matrix} == set(compiler.ALLOWED_MODIFIERS)
+    assert {tuple(strategy["fields"]) for strategy in matrix} == {
+        (field,) for field in compiler.ALLOWED_ATTRIBUTES
+    } | {("kMDItemFSName", "kMDItemTextContent")}
+    assert all("metadata" not in strategy["source"] for strategy in matrix)
+    assert {tuple(strategy["source"]) for strategy in matrix} == {
+        tuple(combo)
+        for size in range(1, 4)
+        for combo in itertools.combinations(("filename", "body", "dir"), size)
+    }
+
+    matrix_by_pair = {
+        (strategy["extractor"], strategy["max_terms"])
+        for strategy in matrix
+    }
+    assert matrix_by_pair == {
+        (extractor, terms)
+        for extractor in compiler.ALLOWED_EXTRACTORS
+        for terms in range(1, 33)
+    }
+    assert {
+        (strategy["match"], strategy["modifiers"])
+        for strategy in matrix
+    } == {
+        (match, modifiers)
+        for match in compiler.ALLOWED_MATCHES
+        for modifiers in compiler.ALLOWED_MODIFIERS
+    }
+    assert {
+        (strategy["extractor"], strategy["operator"])
+        for strategy in matrix
+    } == {
+        (extractor, operator)
+        for extractor in compiler.ALLOWED_EXTRACTORS
+        for operator in compiler.ALLOWED_OPERATORS
+    }
+
+
+def test_robust04_full_config_has_no_trial_or_wallclock_cutoff():
+    config = json.loads(
+        Path("configs/optimize-robust04-expanded-dev-v1.json").read_text()
+    )
+    assert config["split"] == "dev"
+    assert config["execution"]["mode"] == "streaming-cartesian"
+    assert config["execution"]["strategy_limit"] is None
+    assert config["execution"]["wallclock_limit_s"] is None
+    assert config["search_space"]["expected_validated_strategies"] == 6_345_216_000
+    assert config["workspace"]["cli_option"] == "--workspace"
+    assert config["workspace"]["environment_variables_required"] is False
+    assert config["llm"] is False
+    assert config["heldout"].startswith("prohibited")
+    assert config["max_search_workers"] == 4
+    assert config["max_search_paths"] == 101
+
+
+def test_paired_baseline_comparison_is_aggregate_only():
+    baseline = [
+        {"topic_id": "private-topic-candidate-hit", "status": "scored",
+         "metrics": {"Hit@100": 0, "Hit@1": 0, "MRR@100": 0.0}},
+        {"topic_id": "private-topic-baseline-hit", "status": "scored",
+         "metrics": {"Hit@100": 1, "Hit@1": 1, "MRR@100": 0.5}},
+        {"topic_id": "private-topic-unscored", "status": "excluded",
+         "metrics": {}},
+    ]
+    candidate = [
+        {"topic_id": "private-topic-candidate-hit", "status": "scored",
+         "metrics": {"Hit@100": 1, "Hit@1": 1, "MRR@100": 1.0}},
+        {"topic_id": "private-topic-baseline-hit", "status": "scored",
+         "metrics": {"Hit@100": 0, "Hit@1": 0, "MRR@100": 0.0}},
+        {"topic_id": "private-topic-unscored", "status": "excluded",
+         "metrics": {}},
+    ]
+
+    paired = optimizer._paired_baseline_comparison(
+        baseline, candidate, k=100)
+    encoded = json.dumps(paired)
+
+    assert paired["n_paired"] == 2
+    assert paired["excluded"] == 1
+    assert paired["hit_at_100"]["candidate_only_hits"] == 1
+    assert paired["hit_at_100"]["baseline_only_hits"] == 1
+    assert paired["hit_at_100"]["mcnemar_exact_two_sided_p"] == 1.0
+    assert paired["hit_at_1"]["candidate_only_hits"] == 1
+    assert paired["mrr_at_100"]["mean_paired_delta"] == 0.25
+    assert paired["mrr_at_100"]["candidate_better"] == 1
+    assert paired["mrr_at_100"]["baseline_better"] == 1
+    assert "private-topic" not in encoded
+
+    errored = optimizer._paired_baseline_comparison(
+        baseline,
+        candidate,
+        k=100,
+        candidate_error_ids={"private-topic-candidate-hit"},
+    )
+    assert errored["n_paired"] == 1
+    assert errored["excluded"] == 2
+    assert errored["hit_at_100"]["baseline_only_hits"] == 1
+    assert "private-topic" not in json.dumps(errored)
+
+
 def test_selection_is_deterministic_hit_then_mrr(tmp_path):
     # Improvement adopts; tie/non-improvement rejects with reason.
     summary, out = _run(tmp_path, proposer="stub", max_trials=6)
@@ -244,6 +358,12 @@ def test_privacy_safe_optimizer_persists_aggregates_only(tmp_path):
         assert "topic_errors" not in row
         assert "expansion" not in row
         assert "split_topics" not in row["dataset"]
+        if "paired_baseline_comparison" in row.get("metrics", {}):
+            assert row["metrics"]["paired_baseline_comparison"]["n_paired"] == 8
+            assert "FB-EN-" not in json.dumps(
+                row["metrics"]["paired_baseline_comparison"])
+    assert any("paired_baseline_comparison" in row.get("metrics", {})
+               for row in rows[1:])
     artifact_text = "\n".join(
         path.read_text(encoding="utf-8")
         for path in out.iterdir() if path.is_file())

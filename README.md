@@ -4,7 +4,7 @@
 
 An independent research project for characterizing Spotlight's observable retrieval behavior and automatically optimizing the information and queries supplied to it.
 
-Status: Implemented through Phase 5 (T0–T5) on the fallback synthetic benchmark. The harness below is implemented and exercised end to end (probe → benchmark → optimize → contrast → sealed final evaluation → validated export). The authorized Robust04 corpus is also available under the owner's NIST agreement, and its separate non-LLM D2D campaign (100-input pilot: 80 dev / 20 held-out) is implemented and was run once. Dev Hit@100 improved from 0.10 to 0.4125, but the one-shot held-out improvement was smaller (0.20 to 0.25, n=20) and is not a generalization claim. Real-LLM rewriting remains unmeasured (stub path only), and DSPy/MIPRO was declined (G4 not met). See [documents/research-report.md](documents/research-report.md) for the full report and [documents/setup.md](documents/setup.md) for reproduction steps.
+Status: Implemented through Phase 5 (T0–T5) on the fallback synthetic benchmark. The harness below is implemented and exercised end to end (probe → benchmark → optimize → contrast → sealed final evaluation → validated export). The authorized Robust04 corpus is also available under the owner's NIST agreement, and its separate non-LLM D2D campaign (100-input pilot: 80 dev / 20 held-out) was run once. On dev (n=80), baseline/candidate Hit@100 was 0.10/0.4125; on the separate held-out split (n=20), it was 0.20/0.25. These are split-specific rates, not a paired dev-to-test decline; the held-out within-split gain was one input and does not establish generalization. Real-LLM rewriting remains unmeasured (stub path only), and DSPy/MIPRO was declined (G4 not met). See [documents/research-report.md](documents/research-report.md) for the full report and [documents/setup.md](documents/setup.md) for reproduction steps.
 
 ## 1. Motivation
 
@@ -246,7 +246,7 @@ The historical phase labels in early design notes differ from the task IDs used 
 
 **Not completed or not claimed:** full-corpus Robust04 evaluation beyond the 100-input D2D pilot, measured real-LLM rewriting, DSPy/MIPRO optimization, and downstream destination-recommendation or cognitive-load evaluation. These are data-scope, evidence, conditional-scope, or out-of-scope limitations—not missing implementation of the completed T0–T5 harness.
 
-Measured gains are reported only for the measured conditions in [`documents/research-report.md`](documents/research-report.md) (fallback synthetic corpus, n=4 sealed topics; Robust04 D2D 80 dev / 20 held-out inputs): the dev improvement did not fully retain on Robust04 held-out, Wilson intervals overlap, and no general superiority is claimed.
+Measured gains are reported only for the measured conditions in [`documents/research-report.md`](documents/research-report.md) (fallback synthetic corpus, n=4 sealed topics; Robust04 D2D 80 dev / 20 held-out inputs). The Robust04 dev best was selected on dev; the held-out split is a different sample. The historical one-shot artifact lacks the full paired outcome table; the within-held-out Hit@100 difference was +1/20 (exact two-sided McNemar p=1). No general superiority is claimed.
 
 ## References
 

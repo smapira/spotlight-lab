@@ -178,9 +178,7 @@ uv sync --frozen
 ```bash
 # Robust04 inventory の読み取り専用検証 (aggregate-only、実体が許可済みの場合)
 uv run python datasets/prepare_robust04.py \
-  --authorized-root "$ROBUST04_AUTHORIZED_ROOT" \
-  --corpus-root "$ROBUST04_CORPUS" \
-  --qrels-file "$ROBUST04_QRELS"
+  --workspace "$HOME/Documents/kaseifu-benchmark"
 
 # corpus 生成 (benchmark 専用 root。probe の corpus には触れない)
 uv run spotlight-lab benchmark make-corpus
@@ -246,58 +244,75 @@ uv run pytest tests/test_rewriters.py -q
 - 注意: T4 manifest の `max_queries_per_topic: 2` は T2 予算の変更ではなく新規 campaign の凍結値 (PRF の feedback+final 2 round 用。全 arm 同一上限)。metric engine は stdlib-fallback で完走し、凍結 ledger の再計算で `ir_measures` 0.4.3 と一致を確認した。
 - 禁止: sealed 実行 (`sealed_runs.jsonl` は 1 のまま)、T2 manifest・evaluator・qrels・corpus の変更、`mdutil -E` 等の reindex、volume 外への書込み・探索。
 
-## 10. Robust04 D2D campaign の実行手順 (non-LLM)
+## 10. Robust04 D2D campaign: exhaustive dev search (non-LLM)
 
-> 実施日: 2026-12-20。owner が NIST agreement を取得済みの既存 host corpus を読み取り専用で使い、seed-42 100-input D2D pilot の 80 dev / 20 held-out split を評価する。LLM・外部 API・TPE は使わない。制限データ本体、ID、本文、qrels 行は repo 外で処理し、公開成果物は aggregate・hash・strategy・metrics のみ。
+The historic 2026-12-20 dev run and consumed held-out one-shot are results of
+the earlier four-candidate campaign. They are not the full search, and the
+held-out input/artifact must not be opened, recreated, or run again. The old
+99-row axial/pairwise matrix is retained as a smoke fixture only.
+
+### One workspace-root interface
+
+The runner accepts the workspace root directly. With no option it uses the
+documented local convention `~/Documents/kaseifu-benchmark`; there are no
+project-invented `ROBUST04_*` environment variables to set.
 
 ```bash
-# 前提: owner が用意した読み取り専用の Robust04 入力と、repo 外の private 作業ディレクトリ
-export ROBUST04_AUTHORIZED_ROOT=<authorized robust04 root>
-export ROBUST04_CORPUS=$ROBUST04_AUTHORIZED_ROOT/corpus
-export ROBUST04_QRELS=$ROBUST04_AUTHORIZED_ROOT/datasets/robust04/qrels.robust2004.txt
-export ROBUST04_MANIFESTS=$ROBUST04_AUTHORIZED_ROOT/manifests
-export ROBUST04_PRIVATE_INPUTS=<private scratch dir outside repo and corpus>
-export ROBUST04_IDF_CACHE=<private scratch dir>/robust04-idf-cache.json
+# Count and compiler-validate the Cartesian target without touching private data.
+uv run python -m spotlight_lab.robust04_exhaustive --count-only
 
-# 1. inventory validator (aggregate-only)
-uv run python datasets/prepare_robust04.py \
-  --authorized-root "$ROBUST04_AUTHORIZED_ROOT" \
-  --corpus-root "$ROBUST04_CORPUS" \
-  --qrels-file "$ROBUST04_QRELS"
+# Start or resume shard 0. Omit --workspace when using the convention above.
+uv run python -m spotlight_lab.robust04_exhaustive \
+  --workspace "$HOME/Documents/kaseifu-benchmark"
 
-# 2. private D2D inputs/split を repo 外に生成 (再生成可能な hash 付き)
-uv run python datasets/generate_d2d_pilot.py \
-  --source-manifest "$ROBUST04_MANIFESTS/d2d-seed42-100.json" \
-  --expected-source-sha256 395c0966d624819f360eea8d979f18b4daa5364ae6587bf679603c878473e64b \
-  --qrels-file "$ROBUST04_QRELS" \
-  --corpus-root "$ROBUST04_CORPUS" \
-  --private-output-dir "$ROBUST04_PRIVATE_INPUTS"
-
-export ROBUST04_D2D_MEMBERS_DEV="$ROBUST04_PRIVATE_INPUTS/members_dev.json"
-export ROBUST04_D2D_QRELS_DEV="$ROBUST04_PRIVATE_INPUTS/qrels_dev.json"
-
-# 3. 同一 config・同一予算で3 proposerを逐次実行 (各 fresh out-dir)
-uv run spotlight-lab optimize --config configs/optimize-robust04-dev.json \
-  --proposer grid --out-dir results/robust04-d2d-dev-v1-grid
-uv run spotlight-lab optimize --config configs/optimize-robust04-dev.json \
-  --proposer random --out-dir results/robust04-d2d-dev-v1-random
-uv run spotlight-lab optimize --config configs/optimize-robust04-dev.json \
-  --proposer stub --out-dir results/robust04-d2d-dev-v1-stub
-
-# 4. dev 選択後、held-out を一回だけ評価 (marker により再実行拒否)
-mkdir -p results/robust04-heldout
-uv run spotlight-lab robust04-heldout \
-  --qrels "$ROBUST04_PRIVATE_INPUTS/qrels_test.json" \
-  --members "$ROBUST04_PRIVATE_INPUTS/members_test.json" \
-  --root "$ROBUST04_CORPUS" \
-  --manifest datasets/robust04_manifest.json \
-  --baseline strategies/baseline-a.json \
-  --best results/robust04-d2d-dev-v1-grid/best.json \
-  --idf-cache "$ROBUST04_IDF_CACHE"
+# For an explicitly partitioned run, invoke each shard serially or under a
+# separately reviewed total concurrency budget. Resuming the same shard reads
+# its durable checkpoint and aggregate log.
+uv run python -m spotlight_lab.robust04_exhaustive \
+  --workspace "$HOME/Documents/kaseifu-benchmark" --shard 1 --shards 8
 ```
 
-- 固定条件: 528,155 文書、249 labeled topics（公式250のうち1は unscorable、非関連扱いしない）、D2D 100-input pilot、80 dev / 20 held-out（seed 20261220、64 topic-connected components）。coverage は各 input の body token + exact filename の scoped positive control で 100/100（batch 20、worker 1）。
-- 最適化条件: 4 戦略（`filename+body` × `tokens`/`tfidf` × `max_terms` 3/5、fields `FSName+TextContent`、OR）、max_trials 4 / max_wallclock_s 1800 / cost 0、baseline は strategy A（空間外の anchor）。検索は `max_search_workers=4`、manifest の `max_search_paths=101`（観測順 top-100 を保つ cap）。global IDF cache は同一 snapshot で一度だけ作成し、dev/held-out で共有する。
-- 実測 (metric engine `ir_measures` 0.4.3): dev baseline Hit@100 0.1。grid best tfidf/3 (`c92eaa140905bc25`) Hit@100 0.4125 / MRR@100 0.04423、stub も同一 hash を選択 (MRR 0.04254)、random best tfidf/5 (`cb086d79d2867073`) 0.35。held-out (20 inputs、1回) baseline Hit@100 0.2 / MRR 0.00476 vs candidate 0.25 / 0.03601。held-out の差は小さく、n=20・低 Judged@100 のため一般化の主張はしない。
-- 成果物: `results/robust04-d2d-dev-v1-{grid,random,stub}/`、`results/robust04-heldout/one-shot.json`、`datasets/robust04_manifest.json`、`configs/optimize-robust04-dev.json`。
-- 禁止: 既存 corpus の変更・コピー、再索引 (`mdutil -E` / `mdimport`)、unscoped `mdfind`、private ID/本文/qrels 行の repo・GitHub・公開 report への出力、held-out の再実行。
+The workspace layout is `corpus/`, `datasets/robust04/qrels.robust2004.txt`,
+`manifests/d2d-seed42-100.json`, and `runs/`. The runner performs read-only
+inventory and containing-volume index checks; verifies qrels/source hashes;
+reuses or generates only frozen dev members/qrels; checks their frozen hashes
+and scoped 80/80 coverage; and creates an owner-only snapshot-bound IDF cache.
+It never generates held-out members/qrels or opens the consumed one-shot file.
+The corpus, source manifest, qrels, and Spotlight index are read-only.
+
+### Exhaustive workload and reporting
+
+- The compiler-validated target is 6,345,216,000 strategies with 0 invalid
+  values under the campaign `max_queries_per_topic=8` budget. The streaming
+  enumerator uses stable ordinal IDs and direct unranking; it never
+  materializes the Cartesian product. There is no trial or wall-clock cutoff.
+- Resume state is durable by contiguous shard range. The append-only shard
+  ledger stores cumulative aggregate checkpoints; each strategy outcome
+  contributes to the current checkpoint without persisting per-input or
+  per-strategy result rows. Exact Spotlight result caching
+  stays private in `runs/`; keys cover corpus/index snapshot, input identity
+  and fingerprint, exact compiled query bytes, K, scope, path cap, execution
+  settings, and rewriter round/feedback state. Every strategy is scored even
+  when all its queries hit cache. Only aggregate cache hit/miss counts are
+  written to the report. The runner preserves a 2-GiB workspace free-space
+  reserve and stops resumably before cache/output writes if the reserve would
+  be crossed; this is a storage safety guard, not a strategy or wall-clock
+  cutoff.
+- Controls remain dev-only, K=100, four input workers, 101 unique scoped paths,
+  and the frozen 30-second timeout. Report Hit@1 first, Candidate Hit@K
+  (not Recall@K), Hit@100 secondarily, MRR@100, exact denominators, coverage,
+  zero-candidate/error/timeout counts, successful-input latency with its
+  denominator, and paired aggregate tables. Ties after MRR prefer fewer errors
+  and timeouts, then lower successful-input latency.
+  Kaseifu condition-A values BM25 0.44, TF-IDF 0.40, Spotlight 0.16, Kaseifu
+  Discovery 0.14, and random 0.00 are context only unless cohort, condition,
+  information, and index completeness match. The shared-host-index caveat
+  remains.
+- **Observed status:** the final-code dev run was stopped before its first
+  durable strategy checkpoint (0 of 6,345,216,000). The private IDF cache is
+  ready and the exact-query cache holds 4,080 rows, but an observed 31-second
+  interval grew that cache from 1,764 to 2,889 rows (~36/s). At that rate the
+  full Cartesian target is not viable in this environment; no exhaustive
+  result or best Hit@1 metric exists yet. The first checkpoint interval is
+  100,000 outcomes, so resuming currently repeats the uncheckpointed prefix.
+  Do not present the 99-row smoke fixture as a substitute.

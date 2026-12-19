@@ -14,9 +14,10 @@ README §6–§7 の研究目的に沿い、許可済み Robust04-derived docume
 - privacy-safe optimizer出力はproposerごとに異なるfresh `--out-dir`へ保存する。非空の出力先を別proposerで共有しない。各runでは`max_search_workers`でtopic-level query concurrencyを制限でき、既定値1は逐次実行を保つ。
 - parentのscoped sampleでは4 workersが1 workerより短いwall timeだったため、Robust04 configは`max_search_workers=4`を使う。上限はprocessごとなので、grid / random / stubのCLI自体は逐次実行する。
 - Robust04のfocused search spaceはbody+filename source、tokens/tfidf、3/5 termsの4候補で、各proposerは同じ4-trial予算を使う。各queryは観測順の最大`k+1`（101）ユニークなin-root pathだけを処理し、source除外後のtop-100を保つ。held-outも同じcapを使う。
-- held-out scorerはdevで作成した同じsnapshot-bound IDF cacheをload-onlyで使い、held-out split由来のIDFを計算しない。
-- latency tie-breakはbounded-path parsingと4-worker contentionを含む観測 latencyで、全proposer・baseline・held-outで同じworker数を用いる。`max_search_paths`適用時は、latencyは全結果の列挙時間ではなく、観測順にユニークなin-root pathを上限数まで得るtop-k latencyとして解釈する。同じcapとworker設定内の比較に限る。
-- Robust04 configは`ROBUST04_CORPUS`、`ROBUST04_D2D_MEMBERS_DEV`、`ROBUST04_D2D_QRELS_DEV`、`ROBUST04_IDF_CACHE`環境変数からprivate input/cache pathを受け取る。実パスはconfigやrepoに書かない。
+- gridはこの宣言済み4候補を全探索したが、compilerやSpotlightが許容する全strategyを網羅したわけではない。fields・operator・query count・match/modifier・worker/cap/timeout等は固定値であり、未試行の値と次に拡張する空間を明示して報告する。TF-IDF重みは語選択専用で、Spotlightへranking weightを渡す仕組みはない。
+- 歴史的な held-out scorer はdev cacheをload-onlyで使ったが、そのone-shotは消費済みである。現在の完全探索ではheld-out scorer・入力・artifactを開かず、再実行しない。
+- latency tie-breakはbounded-path parsingと4-worker contentionを含むdev観測 latencyで比較する。`max_search_paths`適用時は、latencyは全結果の列挙時間ではなく、観測順にユニークなin-root pathを上限数まで得るtop-k latencyとして解釈する。同じcapとworker設定内の比較に限る。
+- 現在の完全探索runnerは一つの`--workspace` rootを受け取り、既定値は`~/Documents/kaseifu-benchmark`。`ROBUST04_*`環境変数をownerに要求しない。履歴用の旧4-candidate configは本探索に使わない。
 - 現行 fallback search space は32候補。Robust04 campaign 用の空間・予算は別manifestで定義し、既存 fallback config / results は変更しない。
 - 現行空間の全探索コストを実測する。探索空間を拡張する必要性が後で確認された場合に限り、Bayesian optimization (例: Optuna TPE) を別計画で検討する。今回の依存には追加しない。
 - 既存の許可済み host corpus を読み取り専用で使用し、すべてのSpotlight queryを `mdfind -onlyin <authorized-corpus-root>` に限定する。コーパス複製、新規volume、index設定変更、reindexは行わない。
@@ -35,8 +36,8 @@ README §6–§7 の研究目的に沿い、許可済み Robust04-derived docume
 - 既存 `d2d-seed42-100.json` はseed 42で100 inputsを選択したpilotで、74 topicsを含み、9 inputsが複数topicに属する。source `positive_topics` ごとにpositive qrels文書をunionし、source自身を除く規則でrelevanceを再生成する。manifest内の保存済み `ground_truth_doc_ids` は100件中83件のみqrels-derived集合と完全一致し、残る17件ではqrels-derived集合のsubsetだったため、再生成では保存済み配列を正解データとして使わない。
 - topic universeの不一致は「249 label-bearing / 1 unscorable」の明示的な評価方針で解決。`datasets/prepare_robust04.py` のread-only inventory validatorはこの249件を期待値として検証する。campaign manifestはtopic-connected split（80 dev / 20 held-out、64 components、topic overlapなし）と100/100 eligible-input coverageを記録している。
 - D2D qrels導出とcoverage readinessはmanifest上で検証済み。2026-12-20にnon-LLM dev optimization (grid / random / stub、各max_trials 4) と、ownerの完了指示に基づくheld-out一回評価を完了した。
-- Dev (80 inputs, baseline Hit@100 0.1 / MRR@100 0.00324): grid best `filename+body/tfidf/3/FSName+TextContent/OR` (`c92eaa140905bc25`) Hit@100 0.4125 / MRR@100 0.04423 (trial 2); random best tfidf/5 (`cb086d79d2867073`) Hit@100 0.35 / MRR@100 0.04018 (trial 4); stub best tfidf/3 (`c92eaa140905bc25`) Hit@100 0.4125 / MRR@100 0.04254 (trial 2)。各proposer 5 rows、crashed 0、metric engine ir_measures 0.4.3。
-- Held-out (20 inputs、1回のみ、coverage 20/20): baseline Hit@100 0.2 / MRR@100 0.00476 vs candidate Hit@100 0.25 / MRR@100 0.03601。Hit@100差 +0.05 (4/20 vs 5/20、Wilson 95%区間は重なる)。devの改善はheld-outで大きく縮小し、n=20・Judged@100低のため一般化の優越主張はしない。
+- Dev (80 inputs, baseline Hit@1 0/80 and Hit@100 0.1 / MRR@100 0.00324): grid best `filename+body/tfidf/3/FSName+TextContent/OR` (`c92eaa140905bc25`) Hit@1 0/80, Hit@100 0.4125 / MRR@100 0.04423 (trial 2); random best tfidf/5 (`cb086d79d2867073`) Hit@100 0.35 / MRR@100 0.04018 (trial 4); stub best tfidf/3 (`c92eaa140905bc25`) Hit@100 0.4125 / MRR@100 0.04254 (trial 2)。各proposer 5 rows、crashed 0、metric engine ir_measures 0.4.3。
+- Held-out (20 inputs、1回のみ、coverage 20/20): baseline Hit@1 0/20, Hit@100 0.2 (4/20) / MRR@100 0.00476 vs candidate Hit@1 0/20, Hit@100 0.25 (5/20) / MRR@100 0.03601。分母を正規化したheld-out内のHit@100差は+5 percentage points（+1/20）。Devは別topic集合で、dev-to-held-outのrate差を同じ入力上の性能低下とは解釈しない。one-shot artifactはper-input pair tableを含まないため、統計的なpaired差の不確実性は復元できず、一般化の優越主張はしない。
 - 結果成果物: `results/robust04-d2d-dev-v1-{grid,random,stub}/` と `results/robust04-heldout/one-shot.json`。
 
 ### G0 — Data / derivation readiness
@@ -116,3 +117,26 @@ GitHub issue:
 > Robust04-derived task上で、許可された自律探索は固定baselineよりHit@100を改善したか。差がある場合、held-outでも維持されたか。
 
 結論が「改善なし」または「データ/index制約により判定不能」でも、手順・ledger・aggregate reportが再現可能で、LLMを使わず、制限データが露出していなければ実験として完了とする。性能改善や下流本番採用は完了条件にしない。
+
+## 7. Full Cartesian dev search (current assignment)
+
+- The 99-row axial/pairwise matrix is retained only as a smoke fixture. The
+  required search is the validated compiler Cartesian product: 15 source
+  subsets × 2 extractors × 32 term limits × 255 nonempty field subsets × 2
+  operators × 8 query limits × 5 match modes × 4 modifiers × 81 local
+  non-LLM rewriter/parameter combinations.
+- The full-run module derives the exact accepted/invalid counts with the
+  compiler's domains and the expanded per-input query budget (8). It streams
+  stable ordinal IDs directly, supports contiguous shard resume, records
+  privacy-safe aggregate outcomes, and keeps exact Spotlight results in a
+  private workspace cache. Rewriter cache entries include their round and
+  feedback state.
+- Evaluation is dev only, with K=100, four workers, 101 scoped paths, and a
+  30-second timeout. Selection is Hit@1 first, Candidate Hit@K / Hit@100
+  secondary, then MRR@100 and latency. No strategy or wall-clock cutoff is
+  allowed to redefine completion. The consumed held-out artifact is not read,
+  regenerated, scored, tuned from, or rerun.
+- Run entry point: `uv run python -m spotlight_lab.robust04_exhaustive
+  --workspace <workspace-root>`. Private members/qrels, IDF cache, query cache,
+  and shard results are placed under the workspace, never in the corpus or
+  repository. The shared host Spotlight index remains a limitation.

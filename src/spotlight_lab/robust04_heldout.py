@@ -180,6 +180,176 @@ def _aggregate_only(result: dict) -> dict:
     }
 
 
+def _exact_mcnemar_p(candidate_only: int, baseline_only: int) -> float:
+    """Return the exact two-sided binomial p-value for discordant pairs."""
+    discordant = candidate_only + baseline_only
+    if discordant == 0:
+        return 1.0
+    tail = min(candidate_only, baseline_only)
+    probability = sum(math.comb(discordant, i)
+                      for i in range(tail + 1)) / (2 ** discordant)
+    return min(1.0, 2.0 * probability)
+
+
+def _paired_comparison(
+    baseline: dict, candidate: dict, topic_ids, *, k: int,
+) -> dict:
+    """Summarize paired outcomes without returning topic-level information."""
+    metric_hit = f"Hit@{k}"
+    metric_hit_1 = "Hit@1"
+    metric_mrr = f"MRR@{k}"
+    expected_topics = tuple(topic_ids)
+
+    def rows_by_topic(result):
+        return {
+            row["topic_id"]: row
+            for row in result.get("topics", [])
+            if isinstance(row, dict) and isinstance(row.get("topic_id"), str)
+        }
+
+    baseline_rows = rows_by_topic(baseline)
+    candidate_rows = rows_by_topic(candidate)
+
+    def empty_hit_counts():
+        return {
+            "candidate_only_hits": 0,
+            "baseline_only_hits": 0,
+            "both_hit": 0,
+            "neither_hit": 0,
+        }
+
+    hit_counts = empty_hit_counts()
+    hit_1_counts = empty_hit_counts()
+    mrr_counts = {
+        "candidate_better": 0,
+        "baseline_better": 0,
+        "ties": 0,
+    }
+    hit_deltas = []
+    hit_1_deltas = []
+    mrr_deltas = []
+    missing_baseline = missing_candidate = 0
+    unscored_baseline = unscored_candidate = 0
+    missing_hit = missing_hit_1 = missing_mrr = 0
+
+    def record_hit(counts, deltas, baseline_hit, candidate_hit):
+        baseline_hit = baseline_hit > 0
+        candidate_hit = candidate_hit > 0
+        if candidate_hit and baseline_hit:
+            counts["both_hit"] += 1
+        elif candidate_hit:
+            counts["candidate_only_hits"] += 1
+        elif baseline_hit:
+            counts["baseline_only_hits"] += 1
+        else:
+            counts["neither_hit"] += 1
+        deltas.append(int(candidate_hit) - int(baseline_hit))
+
+    for topic_id in expected_topics:
+        baseline_row = baseline_rows.get(topic_id)
+        candidate_row = candidate_rows.get(topic_id)
+        if baseline_row is None:
+            missing_baseline += 1
+        elif baseline_row.get("status") != "scored":
+            unscored_baseline += 1
+        if candidate_row is None:
+            missing_candidate += 1
+        elif candidate_row.get("status") != "scored":
+            unscored_candidate += 1
+        if (baseline_row is None or candidate_row is None
+                or baseline_row.get("status") != "scored"
+                or candidate_row.get("status") != "scored"):
+            continue
+
+        baseline_metrics = baseline_row.get("metrics", {})
+        candidate_metrics = candidate_row.get("metrics", {})
+        for name, metric, counts, deltas in (
+                ("hit", metric_hit, hit_counts, hit_deltas),
+                ("hit_1", metric_hit_1, hit_1_counts, hit_1_deltas)):
+            values = (baseline_metrics.get(metric),
+                      candidate_metrics.get(metric))
+            if all(isinstance(value, (int, float)) and math.isfinite(value)
+                   for value in values):
+                record_hit(counts, deltas, *values)
+            else:
+                if name == "hit":
+                    missing_hit += 1
+                else:
+                    missing_hit_1 += 1
+
+        baseline_mrr = baseline_metrics.get(metric_mrr)
+        candidate_mrr = candidate_metrics.get(metric_mrr)
+        if (isinstance(baseline_mrr, (int, float))
+                and math.isfinite(baseline_mrr)
+                and isinstance(candidate_mrr, (int, float))
+                and math.isfinite(candidate_mrr)):
+            delta = float(candidate_mrr) - float(baseline_mrr)
+            mrr_deltas.append(delta)
+            if delta > 0:
+                mrr_counts["candidate_better"] += 1
+            elif delta < 0:
+                mrr_counts["baseline_better"] += 1
+            else:
+                mrr_counts["ties"] += 1
+        else:
+            missing_mrr += 1
+
+    paired = len(hit_deltas)
+    paired_hit_1 = len(hit_1_deltas)
+    excluded = len(expected_topics) - paired
+    excluded_hit_1 = len(expected_topics) - paired_hit_1
+    mrr_paired = len(mrr_deltas)
+    mrr_counts["n_paired"] = mrr_paired
+    mrr_counts["excluded"] = len(expected_topics) - mrr_paired
+    mrr_counts["missing_metric"] = missing_mrr
+    mrr_counts["mean_paired_delta"] = (
+        sum(mrr_deltas) / mrr_paired if mrr_paired else None
+    )
+
+    def hit_summary(counts, deltas, n, n_excluded, metric):
+        return {
+            "metric": metric,
+            "n_paired": n,
+            "excluded": n_excluded,
+            **counts,
+            "paired_delta": sum(deltas) / n if n else None,
+            "mcnemar_exact_two_sided_p": (
+                _exact_mcnemar_p(
+                    counts["candidate_only_hits"],
+                    counts["baseline_only_hits"],
+                ) if n else None
+            ),
+        }
+
+    primary = hit_summary(
+        hit_counts, hit_deltas, paired, excluded, metric_hit)
+    primary["primary_metric"] = primary.pop("metric")
+    primary["excluded"] = {
+        "total": excluded,
+        "missing_baseline": missing_baseline,
+        "unscored_baseline": unscored_baseline,
+        "missing_candidate": missing_candidate,
+        "unscored_candidate": unscored_candidate,
+        "missing_metric": missing_hit,
+    }
+    hit_1 = hit_summary(
+        hit_1_counts, hit_1_deltas, paired_hit_1, excluded_hit_1,
+        metric_hit_1)
+    hit_1["excluded"] = {
+        "total": excluded_hit_1,
+        "missing_baseline": missing_baseline,
+        "unscored_baseline": unscored_baseline,
+        "missing_candidate": missing_candidate,
+        "unscored_candidate": unscored_candidate,
+        "missing_metric": missing_hit_1,
+    }
+    return {
+        **primary,
+        "hit_at_1": hit_1,
+        "mrr": mrr_counts,
+    }
+
+
 def _write_marker(marker: Path, payload: dict) -> None:
     encoded = (json.dumps(payload, sort_keys=True, indent=2,
                           ensure_ascii=False) + "\n").encode("utf-8")
@@ -339,6 +509,10 @@ def run_heldout(
                     "baseline": _aggregate_only(executions["baseline"]),
                     "candidate": _aggregate_only(executions["candidate"]),
                 },
+                "paired_comparison": _paired_comparison(
+                    executions["baseline"], executions["candidate"],
+                    qrels.keys(), k=config.k,
+                ),
                 "os": {
                     "system": platform.system(),
                     "release": platform.release(),

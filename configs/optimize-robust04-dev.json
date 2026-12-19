@@ -5,13 +5,14 @@
   "base_manifest": "datasets/robust04_manifest.json",
   "baseline_strategy": "strategies/baseline-a.json",
   "split": "dev",
-  "private_inputs": {
-    "corpus_root_env": "ROBUST04_CORPUS",
-    "members_env": "ROBUST04_D2D_MEMBERS_DEV",
-    "qrels_dev_env": "ROBUST04_D2D_QRELS_DEV",
-    "idf_cache_env": "ROBUST04_IDF_CACHE"
+  "workspace": {
+    "default": "~/Documents/kaseifu-benchmark",
+    "members": "runs/spotlight-lab-private-dev-v1/members_dev.json",
+    "qrels_dev": "runs/spotlight-lab-private-dev-v1/qrels_dev.json",
+    "corpus": "corpus/",
+    "idf_cache": "runs/robust04-full-cartesian-dev-v1/idf-cache.json"
   },
-  "split_note": "Only the dev qrels and members are passed to the optimizer. Held-out inputs are isolated to the robust04-heldout one-shot command.",
+  "split_note": "Historical optimizer config. Only dev qrels and members are passed; the consumed held-out one-shot is historical and must not be run again.",
   "budgets": {
     "max_trials": 4,
     "max_wallclock_s": 1800,
@@ -20,7 +21,7 @@
   },
   "max_search_workers": 4,
   "max_search_paths": 101,
-  "idf_cache_note": "Reuse one --idf-cache file outside the repository and corpus across dev proposer runs and the held-out scorer. It contains restricted token-level IDF values and is written owner-only; never commit or print it. Held-out loads this dev cache only and never rebuilds IDF from held-out labels.",
+  "idf_cache_note": "Reuse the private snapshot-bound cache under the workspace runs directory. It contains restricted token-level IDF values; never commit or print it.",
   "search_result_note": "Return at most k+1 unique scoped paths per query in observed order, preserving the exact top-k after self-exclusion.",
   "output_note": "Use a fresh, distinct --out-dir for each proposer. Privacy-safe output directories are not shared between proposers.",
   "search_space": {
@@ -61,5 +62,5 @@
     "max_chars": 2000,
     "hypothesis_chars": 200
   },
-  "gate": "Robust04 D2D dev optimization; held-out inputs remain inaccessible until the separately authorized one-shot scorer."
+  "gate": "Historical Robust04 D2D dev optimization only; the held-out one-shot is consumed and prohibited from rerun."
 }

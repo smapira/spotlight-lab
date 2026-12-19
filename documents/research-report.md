@@ -76,12 +76,75 @@
 - データ: owner が NIST agreement を取得済みの既存 host corpus を読み取り専用で使用。528,155 文書、authorized qrels は 249 labeled topics（公式 250 topics のうち 1 topic は qrels 不在で unscorable。非関連として補完しない）。qrels SHA-256 は期待値 `f8f2c972d3c710d85daa7ead02daf4ffe2bbe3647c9f3904500182f43ddbf4c3` と一致し、corpus snapshot は `b903a62612afaa46`。seed-42 D2D 100-input pilot（74 topics、9 multi-topic inputs）から、各 source の positive topics に対する全 nonzero qrels judgment の union で関連を再生成し、source 自身を除外した。保存済み `ground_truth_doc_ids` は 83 件でのみ完全一致、17 件は subset だったため正解には使っていない。topic-connected components を保持した seed 20261220 の split は 80 dev / 20 held-out（64 components、topic/input overlap なし）。文書 ID・本文・qrels 行は repo 外の private scratch で処理し、公開成果物には aggregate・hash・strategy・metrics のみを残した。manifest は `datasets/robust04_manifest.json`。
 - coverage: 各 input の body token と exact filename を組にした scoped `mdfind -onlyin` positive control（20 件ずつ OR batch）で 100/100（dev 80/80、held-out 20/20）。共有 host Spotlight index を使用し、再索引・volume 作成・corpus 変更は行っていない。
 - dev optimization: LLM を使わない 4 戦略空間（source `filename+body`、extractor `tokens`/`tfidf`、max_terms 3/5、fields `FSName+TextContent`、operator OR、max_queries 1）を、grid / seeded random / deterministic stub が同一预算（max_trials 4、wallclock 1800s soft limit、cost 0）で実行した。baseline strategy A（`filename/tokens/3/FSName/OR`、hash `1ac6283b1b5179b1`）は全 run で Hit@100 0.1 / MRR@100 0.003244。各 proposer は baseline+4 提案の 5 rows、crashed 0、metric engine は `ir_measures` 0.4.3、検索は 4 workers・観測順の最大 101 unique scoped paths（top-100 維持の cap）。
+  - 網羅性の範囲: grid はこの4候補を全て評価したが、これは凍結した小さなsearch space内だけの全探索であり、Spotlight/compilerの全パラメータ空間の網羅ではない。sourceは`filename+body`のみ、fieldsは`FSName+TextContent`、operatorは`OR`、`max_queries=1`、`max_terms`は3/5のみ。`match=substring`、`modifiers=cd`、query timeout 30s、4 workers、101-path capも固定した。AND、別field組合せ、他のmatch/modifier、より多い/少ない語数、複数queryは今回比較していない。
+  - 重み: TF-IDFは`ln(1+tf) × ln(1+N/df)`（`N=528,155`）で入力文書から抽出する語の順番を決め、上位語をクエリに入れるために使った。TF-IDF係数やfield weightをSpotlightへ渡したわけではない。Spotlight内部のranking weightは公開インターフェースから設定・観測できない。
   - **grid best** (trial 2): `filename+body/tfidf/3/FSName+TextContent/OR`（hash `c92eaa140905bc25`）、dev Hit@100 0.4125 / MRR@100 0.044234 / Judged@100 0.01803。accepted 2 / rejected 3、wallclock 1140.9s。
   - **random best** (trial 4): `filename+body/tfidf/5/FSName+TextContent/OR`（hash `cb086d79d2867073`）、dev Hit@100 0.35 / MRR@100 0.040181 / Judged@100 0.012125。accepted 2 / rejected 2 / discarded 1、wallclock 821.7s。
   - **stub best** (trial 2): tfidf/3（hash `c92eaa140905bc25`）、dev Hit@100 0.4125 / MRR@100 0.042545 / Judged@100 0.017906。accepted 3 / rejected 1 / discarded 1、wallclock 808.7s。
-  - grid と stub は同じ best strategy hash を選択した。同一 hash でも MRR の小差があったため観測順序の変動として扱い、主指標 Hit@100 で grid の結果を代表に採用した。dev の Hit@100 差は +0.3125（baseline 8/80 → candidate 33/80、Wilson 95% 区間 baseline [0.052, 0.185] / candidate [0.311, 0.522]）。
-- held-out one-shot: dev 選択後に `robust04-heldout` で 1 回だけ評価した（20 topics、coverage 1.0、one-shot marker により再実行拒否、dev で作った IDF cache を共有）。baseline Hit@100 0.2（4/20）/ MRR@100 0.004762 / nDCG@100 0.002119 / Judged@100 0.0025。candidate Hit@100 0.25（5/20）/ MRR@100 0.036014 / nDCG@100 0.018874 / Judged@100 0.0155。Hit@100 差は +0.05 で、Wilson 95% 区間は baseline [0.081, 0.416] / candidate [0.112, 0.469] と重なる。
-- 結論: dev では固定 baseline に対する改善を観測したが、held-out では改善幅が大きく縮小し、n=20・低 Judged@100 のため「一般化した」とは言えない。合成 fallback の結果が Robust04 D2D へ一般化した証拠でもない。shared host index、100-input pilot、D2D relevance 導出、1 回の held-out という条件付きの観測として報告する。LLM は未使用。成果物: `results/robust04-d2d-dev-v1-{grid,random,stub}/`、`results/robust04-heldout/one-shot.json`。
+  - grid と stub は同じ best strategy hash を選択した。同一 hash でも MRR の小差があったため観測順序の変動として扱い、主指標 Hit@100 で grid の結果を代表に採用した。dev の Hit@100 差は +0.3125（baseline 8/80 → candidate 33/80、Wilson 95% 区間 baseline [0.052, 0.185] / candidate [0.311, 0.522]）。dev Hit@1 はbaseline 0/80、grid best 0/80。
+- 分母をそろえた表示（Hit@100）:
+
+  | split | 件数 | baseline | frozen candidate | candidate − baseline |
+  |---|---:|---:|---:|---:|
+  | dev | 80 | 8/80 = 10.00% | 33/80 = 41.25% | +31.25ポイント |
+  | held-out | 20 | 4/20 = 20.00% | 5/20 = 25.00% | +5.00ポイント |
+
+  Hit@100 は「hit件数 ÷ 評価件数」の割合であり、ここでは分母差を既に正規化している。1件の差はdevで1.25ポイント、held-outで5ポイントに相当する。Hitの二値結果に対するlog変換は行わない。率を並べて記述することはできるが、devとheld-outは異なるtopic集合なので、両split間の率の差を同一入力における低下とは解釈しない。
+- held-out one-shot: dev 選択後に `robust04-heldout` で 1 回だけ評価した（20 topics、coverage 1.0、one-shot marker により再実行拒否、dev で作った IDF cache を共有）。baseline Hit@1 0/20、Hit@100 0.2（4/20）/ MRR@100 0.004762 / nDCG@100 0.002119 / Judged@100 0.0025。candidate Hit@1 0/20、Hit@100 0.25（5/20）/ MRR@100 0.036014 / nDCG@100 0.018874 / Judged@100 0.0155。held-out内のHit@100集計差は +0.05（1/20）だが、成果物はbaseline/candidate別のaggregateのみで、同じ入力ごとの勝ち・負け・引き分けを保存していない。Wilson区間 baseline [0.081, 0.416] / candidate [0.112, 0.469] は周辺率の記述統計であり、paired比較の検定ではない。
+- 比較上の注意: baselineとcandidateは各split内では同じ入力に適用したが、保存された一回評価結果にper-input outcomeがないため、Held-outのpaired hit表・paired不確実性は事後再構成できない。Hit@100の+1 net差と20組すべてのscored件数から、通常のtwo-sided exact McNemar p値はdiscordant pair数によらず1となるが、勝ち/負け数やpaired差の区間は分からない。Wilson区間の重なりはpaired testではない。one-shot markerにより同じsplitを再実行して補うこともしない。Held-out scorerは今後の許可済みrun向けにHit@100・Hit@1のpaired cross-tabとexact McNemar p値、MRR@100のpaired差・勝敗数を集計出力する。既存one-shot成果物は変更していない。
+- 結論: devの0.4125は4候補を比較・選択したdev上の最良値であり、選択に伴う楽観バイアスを含みうる。held-outの0.25は別のtopic-disjoint 20件上の観測値で、devとheld-outの差を同一入力上の性能低下としては解釈できない。READMEのKaseifu参照値（Hit@1 0.40 / 0.44）に対し、本campaignのHit@1はdev・held-outとも0/件数。指標は同じだが、別benchmark条件なので直接的な優劣とは解釈しない。Held-out内ではcandidateがbaselineをHit@100で1件上回ったという記述的結果までで、paired結果を保存していないため統計的な優越は判定できず、n=20・低Judged@100もあって一般化したとは主張しない。合成 fallback の結果がRobust04 D2Dへ一般化した証拠でもない。shared host index、100-input pilot、D2D relevance導出、1回のheld-outという条件付き観測として報告する。LLMは未使用。成果物: `results/robust04-d2d-dev-v1-{grid,random,stub}/`、`results/robust04-heldout/one-shot.json`。
+
+### 3.7 99-row matrix — smoke fixture only
+
+`robust04_matrix.py` retains the historical 99-candidate axial/pairwise
+matrix for fast synthetic testing. It is not an exhaustive search, completion
+target, or evidence that all compiler-supported parameters were evaluated.
+The prior four-candidate campaign remains a historical result: its best was
+33/80 Candidate Hit@100 and 0/80 Hit@1. Do not relabel its Hit@100 result as
+Hit@1. Its held-out one-shot remains consumed and must not be opened, changed,
+regenerated, or rerun.
+
+### 3.8 Full compiler-supported dev search
+
+- **Target:** 15 nonempty source subsets × 2 extractors × 32 `max_terms` values
+  × 255 nonempty field subsets × 2 operators × 8 `max_queries` values × 5
+  match modes × 4 modifiers × 81 valid local rewriter/parameter combinations.
+  The pre-validation bound is 6,345,216,000.
+- **Compiler/budget count:** direct domain validation with the real compiler
+  and `max_queries_per_topic=8` accepts all 6,345,216,000 strategies and
+  rejects 0. The iterator streams stable ordinal IDs; shards are contiguous,
+  resumable, and checked for a complete union. It does not construct billions
+  of strategy objects in memory or use a trial/time cutoff.
+- **Execution:** uses the single `--workspace` interface, with the conventional
+  local root as default. Dev-only members/qrels and a snapshot-compatible IDF
+  cache are private under workspace `runs/`. Scoped Spotlight outputs are
+  cached by corpus/index snapshot, input fingerprint, exact compiled query
+  bytes, K, scope, path cap, execution settings, and rewriter feedback state.
+  Every strategy is still scored on a cache hit. Persistent output contains
+  aggregate metrics and cache hit/miss totals only.
+- **Controls/selection:** dev only; K=100, four workers, 101 unique scoped
+  paths, 30-second query timeout; Hit@1 primary, Candidate Hit@K and Hit@100
+  secondary, then MRR@100, fewer errors/timeouts, and lower successful-input
+  latency. Report exact denominators, coverage,
+  zero candidates, errors/timeouts, and paired baseline aggregates. The shared
+  host index caveat remains. Kaseifu condition-A references (BM25 .44,
+  TF-IDF .40, Spotlight .16, Kaseifu Discovery .14, random .00) are context,
+  not same-condition pass/fail thresholds.
+- **Run status (stopped before the first durable strategy checkpoint):** the
+  workspace inventory, exact source/qrels hashes, frozen dev-input hashes, and
+  scoped 80/80 coverage gates passed. The compatible read-only-corpus IDF cache
+  was built, and the private exact-query cache holds 4,080 result rows. The
+  process was stopped safely after an observed 31-second interval where cache
+  rows grew from 1,764 to 2,889 (~36 exact-query results/s). The
+  compiler-validated target is 6,345,216,000 strategies × 80 dev inputs; an
+  all-miss query pass at that rate is a multi-century job, and even a
+  cache-dominated pass still requires billions of strategy scorings. Because no
+  trial/time cap exists, leaving it running would be an opaque multi-year job.
+  Durable strategy completion is 0 of 6,345,216,000 (all 6,345,216,000 remain;
+  first checkpoint interval is 100,000), no durable best candidate exists, and
+  no full-search hit/miss totals have been recorded. The query cache passed
+  `quick_check`; 19.4 GiB workspace space remained against the 2-GiB reserve.
+  This is not an exhaustive result.
 
 ## 4. ベースライン対照表
 
@@ -111,7 +174,7 @@
 ## 5. 失敗事例・限界 (必須記載)
 
 1. フォールバック合成 corpus の識別力不足と Hit@100 飽和: 56 文書・12 topics の小規模合成のため dev Hit@100 が T3 時点で 1.0 に飽和し、LLM 拡張の Hit 超過の見込みを立てられない。識別力は Robust 実体 (別 campaign) に譲る。
-2. Robust04 評価の範囲: NIST agreement は取得済みで、既存 host corpus を使う D2D 100-input pilot の dev/held-out は実施した（§3.6）。ただし全 249 topics・全 eligible 15,940 文書を網羅する評価ではなく、共有 host index・20 held-out inputs・低 Judged@100 という制約があり、一般化の主張はできない。
+2. Robust04 評価の範囲: NIST agreement は取得済みで、既存 host corpus を使う D2D 100-input pilot の歴史的 dev/held-out は実施済み（§3.6）。held-out one-shot は消費済みで再実行禁止。新しい探索はdevのみで行い、全249 topics・全 eligible 15,940文書の評価とは主張しない。共有host indexの制約も残る。
 3. Kaseifu D2D の適用範囲: 2026-12-20 の Robust04 campaign では既存の Kaseifu D2D 100-input pilot を利用した。全 249 topics・全 eligible 15,940 文書ではなく、別 campaign での拡張・検証が残る。README §1 の歴史値は統制比較ではないため転用していない。
 4. 実 LLM 効果未測定 (stub のみ・API キーなし・remote client 未実装): q2d 系の結果は stub 経路の検証であり、実 LLM 擬似文書が助けになるか・無効か・hallucinate するかは未測定。
 5. G4 未達で DSPy/MIPRO 見送り: 主指標飽和・stub 勝ちの人工物・費用対効果が立たないため導入せず。重い依存も追加しない。
@@ -137,14 +200,12 @@ uv run spotlight-lab probe make-fixtures
 uv run spotlight-lab probe coverage
 uv run spotlight-lab probe run --out-dir results/probe-YYYY-MM-DD --repeats 10
 
-# 3. T2 benchmark (corpus 生成→coverage→dev 実行→report)
-uv run python datasets/prepare_robust04.py --authorized-root "$ROBUST04_AUTHORIZED_ROOT" --corpus-root "$ROBUST04_CORPUS" --qrels-file "$ROBUST04_QRELS"   # 実体がある環境で aggregate-only 検証 (手順は setup.md §10)
-uv run spotlight-lab benchmark make-corpus
-uv run spotlight-lab benchmark coverage
-uv run spotlight-lab benchmark run --split dev
-# sealed test は固定ベースライン記録として 1 回のみ実行済み。再実行はガードが拒否する
-uv run spotlight-lab benchmark run --split test
-uv run spotlight-lab benchmark report --in-dir results/benchmark-2026-12-16
+# 3. Robust04 full Cartesian dev search (single workspace-root option;
+#    never run against held-out data)
+uv run python datasets/prepare_robust04.py \
+  --workspace "$HOME/Documents/kaseifu-benchmark"
+uv run python -m spotlight_lab.robust04_exhaustive \
+  --workspace "$HOME/Documents/kaseifu-benchmark"
 
 # 4. T3 optimize (dev のみ。sealed を実行しない)
 uv run spotlight-lab optimize --proposer grid --out-dir results/optimize-YYYY-MM-DD-grid

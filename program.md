@@ -52,6 +52,29 @@
 - sealed 実行回数を ledger に記録する。2 回目以降は test-set tuning の疑いがあるため、人間の承認なしに行わない。
 - sealed 結果で開発戦略を修正しない。修正が必要なら新規 campaign として分岐する。
 
+### Split-aware comparison and denominators
+
+- Dev is the strategy-selection split; the selected best dev score is
+  selection-optimistic. Held-out is a separate, untouched evaluation split.
+  Do not interpret a difference between their aggregate rates as a paired
+  decline or as a direct before/after comparison.
+- Report binary hits as `x/n` and a proportion/percentage-point difference.
+  The proportion already normalizes different denominators; do not
+  log-transform hit counts or rates. State n because one hit has a larger
+  effect on a smaller split.
+- Compare baseline and candidate on the same inputs using paired outcomes.
+  For binary Hit@K/Hit@1, report aggregate discordant/concordant counts and an
+  exact two-sided McNemar test. For MRR@K, use per-input paired differences.
+  Missing or unscored inputs are reported as excluded, not counted as misses.
+- Persist only privacy-safe aggregates, never input/topic IDs or per-input
+  rows. A legacy one-shot result without paired outcomes cannot be repaired by
+  rerunning a consumed held-out split; label the paired analysis limitation.
+- Describe search coverage as exhaustive only over the frozen values actually
+  enumerated. List fixed and untested dimensions; never call a small grid
+  exhaustive over every parameter supported by the compiler or Spotlight.
+  Distinguish term-selection weights (for example TF-IDF) from weights sent to
+  the search engine; do not imply Spotlight accepts a weight it does not expose.
+
 ## 7. Timeout と停止条件
 
 - 停止条件は凍結 manifest の `max_trials`・wall-clock 上限・API 費上限のいずれか早いもの。到達したら loop を止めて best を seal する。

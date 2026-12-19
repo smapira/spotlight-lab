@@ -117,13 +117,6 @@ def test_robust04_three_proposers_use_private_fresh_outputs_and_shared_idf(
     qrels_path.write_text(json.dumps(qrels), encoding="utf-8")
     cache_dir = tmp_path / "private-scratch"
     cache_dir.mkdir(mode=0o700)
-    monkeypatch.setenv("ROBUST04_CORPUS", str(root))
-    monkeypatch.setenv("ROBUST04_D2D_MEMBERS_DEV", str(members_path))
-    monkeypatch.setenv("ROBUST04_D2D_QRELS_DEV", str(qrels_path))
-    monkeypatch.setenv(
-        "ROBUST04_IDF_CACHE", str(cache_dir / "global-idf.json")
-    )
-
     monkeypatch.setattr(
         probe,
         "measure_coverage",
@@ -162,6 +155,10 @@ def test_robust04_three_proposers_use_private_fresh_outputs_and_shared_idf(
             "optimize",
             "--config", "configs/optimize-robust04-dev.json",
             "--manifest", str(manifest_path),
+            "--root", str(root),
+            "--members", str(members_path),
+            "--qrels-dev", str(qrels_path),
+            "--idf-cache", str(cache_dir / "global-idf.json"),
             "--proposer", proposer,
             "--trials", "4",
             "--out-dir", str(tmp_path / f"out-{proposer}"),

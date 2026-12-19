@@ -1,0 +1,69 @@
+{
+  "campaign": "robust04-full-cartesian-dev-v1",
+  "description": "Streaming exhaustive deterministic non-LLM search over the compiler-supported Robust04 dev strategy space.",
+  "base_manifest": "datasets/robust04_manifest.json",
+  "baseline_strategy": "strategies/baseline-a.json",
+  "split": "dev",
+  "workspace": {
+    "cli_option": "--workspace",
+    "default": "~/Documents/kaseifu-benchmark",
+    "layout": {
+      "corpus": "corpus/",
+      "qrels": "datasets/robust04/qrels.robust2004.txt",
+      "d2d_source_manifest": "manifests/d2d-seed42-100.json",
+      "private_runs": "runs/"
+    },
+    "environment_variables_required": false
+  },
+  "execution": {
+    "mode": "streaming-cartesian",
+    "prevalidation_bound": 6345216000,
+    "counting": "compiler-validated factored dimensions and max_queries_per_topic=8",
+    "strategy_limit": null,
+    "wallclock_limit_s": null,
+    "resume": "durable contiguous ordinal checkpoints per shard",
+    "scoring": "every validated strategy receives a dev outcome; exact Spotlight results may be cached"
+  },
+  "max_queries_per_topic": 8,
+  "max_search_workers": 4,
+  "max_search_paths": 101,
+  "query_timeout_s": 30,
+  "selection": "Hit@1 first; Candidate Hit@K / Hit@100 secondary; then MRR@100, fewer errors/timeouts, and lower successful-input latency",
+  "llm": false,
+  "heldout": "prohibited; consumed one-shot artifacts are not opened, created, or rerun",
+  "search_space": {
+    "design": "robust04-full-cartesian-dev-v1",
+    "source_subsets": 15,
+    "extractors": 2,
+    "max_terms": "1..32",
+    "nonempty_field_subsets": 255,
+    "operators": 2,
+    "max_queries": "1..8",
+    "match_modes": 5,
+    "modifiers": 4,
+    "local_rewriter_arm_parameter_combinations": 81,
+    "expected_validated_strategies": 6345216000,
+    "invalid_strategies": 0,
+    "matrix_note": "The prior 99-row robust04_matrix.py design is retained only as a smoke fixture; it is not a completion target."
+  },
+  "cache": {
+    "private": true,
+    "key_dimensions": [
+      "corpus_and_index_snapshot",
+      "input_identity_and_sha256",
+      "exact_compiled_query_bytes",
+      "K",
+      "scope",
+      "path_cap",
+      "execution_settings",
+      "rewriter_round_and_feedback_state"
+    ],
+    "raw_results_location": "workspace runs only",
+    "public_output": "aggregate hit/miss counters only"
+  },
+  "output": {
+    "private": true,
+    "aggregate_only": true,
+    "per_shard_append_only": true
+  }
+}

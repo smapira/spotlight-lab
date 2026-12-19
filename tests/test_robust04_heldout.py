@@ -11,6 +11,8 @@ from spotlight_lab import robust04_heldout
 from spotlight_lab.robust04_heldout import (
     HELDOUT_MARKER,
     HeldoutRefused,
+    _exact_mcnemar_p,
+    _paired_comparison,
     run_heldout,
 )
 
@@ -121,6 +123,103 @@ def _output_dir(tmp_path, monkeypatch):
     return output_dir
 
 
+def _score_row(topic_id, *, hit_1, hit_k, mrr, status="scored"):
+    return {
+        "topic_id": topic_id,
+        "status": status,
+        "metrics": {
+            "Hit@1": hit_1,
+            "Hit@10": hit_k,
+            "MRR@10": mrr,
+        },
+    }
+
+
+def test_paired_comparison_counts_discordance_mrr_and_exclusions_privately():
+    baseline = {
+        "topics": [
+            _score_row("topic-private-candidate-wins", hit_1=0, hit_k=0, mrr=0),
+            _score_row("topic-private-baseline-wins", hit_1=1, hit_k=1, mrr=1),
+            _score_row("topic-private-both", hit_1=0, hit_k=1, mrr=0.5),
+            _score_row("topic-private-neither", hit_1=0, hit_k=0, mrr=0),
+            _score_row("topic-private-unscored", hit_1=0, hit_k=0, mrr=0,
+                       status="excluded"),
+        ],
+    }
+    candidate = {
+        "topics": [
+            _score_row("topic-private-candidate-wins", hit_1=1, hit_k=1, mrr=1),
+            _score_row("topic-private-baseline-wins", hit_1=0, hit_k=0, mrr=0),
+            _score_row("topic-private-both", hit_1=1, hit_k=1, mrr=1),
+            _score_row("topic-private-neither", hit_1=0, hit_k=0, mrr=0),
+            _score_row("topic-private-unscored", hit_1=0, hit_k=0, mrr=0,
+                       status="excluded"),
+        ],
+    }
+    expected_topics = [
+        "topic-private-candidate-wins",
+        "topic-private-baseline-wins",
+        "topic-private-both",
+        "topic-private-neither",
+        "topic-private-missing-baseline",
+        "topic-private-unscored",
+    ]
+
+    paired = _paired_comparison(baseline, candidate, expected_topics, k=10)
+    encoded = json.dumps(paired)
+
+    assert paired["primary_metric"] == "Hit@10"
+    assert paired["n_paired"] == 4
+    assert paired["candidate_only_hits"] == 1
+    assert paired["baseline_only_hits"] == 1
+    assert paired["both_hit"] == 1
+    assert paired["neither_hit"] == 1
+    assert paired["paired_delta"] == 0.0
+    assert paired["mcnemar_exact_two_sided_p"] == 1.0
+    assert paired["excluded"] == {
+        "total": 2,
+        "missing_baseline": 1,
+        "unscored_baseline": 1,
+        "missing_candidate": 1,
+        "unscored_candidate": 1,
+        "missing_metric": 0,
+    }
+    assert paired["hit_at_1"]["n_paired"] == 4
+    assert paired["hit_at_1"]["candidate_only_hits"] == 2
+    assert paired["hit_at_1"]["baseline_only_hits"] == 1
+    assert paired["mrr"] == {
+        "candidate_better": 2,
+        "baseline_better": 1,
+        "ties": 1,
+        "n_paired": 4,
+        "excluded": 2,
+        "missing_metric": 0,
+        "mean_paired_delta": 0.125,
+    }
+    assert all(topic_id not in encoded for topic_id in expected_topics)
+    assert _exact_mcnemar_p(2, 0) == 0.5
+
+
+def test_paired_comparison_handles_no_pairs_and_no_discordant_hits():
+    no_pairs = _paired_comparison(
+        {"topics": []}, {"topics": []}, ["private-topic"], k=10)
+    assert no_pairs["n_paired"] == 0
+    assert no_pairs["excluded"]["total"] == 1
+    assert no_pairs["paired_delta"] is None
+    assert no_pairs["mcnemar_exact_two_sided_p"] is None
+    assert no_pairs["mrr"]["n_paired"] == 0
+    assert no_pairs["mrr"]["mean_paired_delta"] is None
+
+    tied = _paired_comparison(
+        {"topics": [_score_row("private-topic", hit_1=1, hit_k=1, mrr=0.5)]},
+        {"topics": [_score_row("private-topic", hit_1=1, hit_k=1, mrr=0.5)]},
+        ["private-topic"], k=10)
+    assert tied["both_hit"] == 1
+    assert tied["neither_hit"] == 0
+    assert tied["mcnemar_exact_two_sided_p"] == 1.0
+    assert tied["mrr"]["ties"] == 1
+
+
 def test_heldout_refuses_qrels_hash_mismatch_without_marker(tmp_path, monkeypatch):
     params = _case(tmp_path, qrels_hash_override="wrong-hash")
     output_dir = _output_dir(tmp_path, monkeypatch)
@@ -216,6 +315,11 @@ def test_heldout_refuses_repeat_and_persists_aggregate_only_output(
     assert "peer.txt" not in encoded
     assert "topics" not in persisted["metrics"]["baseline"]
     assert "per_file" not in encoded
+    assert persisted["paired_comparison"]["primary_metric"] == "Hit@10"
+    assert persisted["paired_comparison"]["n_paired"] == 1
+    assert persisted["paired_comparison"]["both_hit"] == 1
+    assert persisted["paired_comparison"]["hit_at_1"]["n_paired"] == 1
+    assert persisted["paired_comparison"]["mrr"]["ties"] == 1
     assert set(persisted["metrics"]) == {"baseline", "candidate"}
     assert set(persisted["hashes"]) == {
         "qrels_sha256",
