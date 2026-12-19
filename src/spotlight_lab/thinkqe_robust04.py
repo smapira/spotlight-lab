@@ -256,6 +256,17 @@ def _num_queries_summary(values: dict) -> dict:
     }
 
 
+def _attach_verified_coverage(scored: dict, coverage: float) -> dict:
+    """Return the evaluator result with the preflight-verified coverage.
+
+    ``evaluator.evaluate_campaign`` gates on coverage but does not echo it in
+    its result dict. The privacy-safe outcome projection reads
+    ``scored["coverage"]``, so without this the report would record 0.0 for a
+    fully covered campaign.
+    """
+    return {**scored, "coverage": float(coverage)}
+
+
 def _paired_for_report(paired: dict | None) -> dict | None:
     if not paired:
         return None
@@ -390,6 +401,7 @@ def run_campaign(*, workspace: Path, config_path=None, out_dir=None,
             },
         }
     execution = config["execution"]
+    verified_coverage = float(ctx["coverage_summary"]["coverage"])
     private_runs = str((config.get("workspace") or {}).get(
         "private_runs", f"runs/{CAMPAIGN}"))
     run_dir = (workspace / private_runs).resolve()
@@ -449,10 +461,11 @@ def run_campaign(*, workspace: Path, config_path=None, out_dir=None,
                 rankings, latencies, ctx["dev_qrels"],
                 ctx["scoring_manifest"],
                 corpus_snapshot=ctx["corpus_snapshot"],
-                coverage=1.0,
+                coverage=verified_coverage,
                 use_ir_measures=None,
                 num_queries=num_queries,
             )
+            scored = _attach_verified_coverage(scored, verified_coverage)
             candidate_error_ids = {tid for tid, error in errors.items() if error}
             if baseline_rows is None:
                 paired = None

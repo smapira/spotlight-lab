@@ -91,6 +91,47 @@ def test_bad_hash_and_malformed_qrels_are_aggregate_blockers(tmp_path):
     ]
 
 
+def test_document_count_mismatch_blocks_inventory(tmp_path):
+    result = _validate(_fixture(tmp_path), expected_docs=3)
+
+    assert result["status"] == "blocked"
+    assert result["observed"]["documents"] == 2
+    assert result["blockers"] == ["document-count-mismatch"]
+
+
+def test_missing_sources_fail_closed_without_disclosing_paths(tmp_path, capsys):
+    authorized, corpus, qrels, expected_hash = _fixture(tmp_path)
+    options = {
+        "expected_docs": 2,
+        "expected_topics": 2,
+        "expected_qrels_sha256": expected_hash,
+    }
+    qrels.unlink()
+    result = prep.validate_inventory(authorized, corpus, qrels, **options)
+
+    assert result["status"] == "blocked"
+    assert result["blockers"] == ["source-unavailable-or-unreadable"]
+    assert all(value is None for value in result["observed"].values())
+    assert str(tmp_path) not in json.dumps(result)
+
+    rc = prep.main([
+        "--authorized-root", str(authorized),
+        "--corpus-root", str(corpus),
+        "--qrels-file", str(qrels),
+    ])
+    output = capsys.readouterr().out
+    assert rc == 2
+    assert json.loads(output)["blockers"] == ["source-unavailable-or-unreadable"]
+    assert str(tmp_path) not in output
+
+    missing_corpus = tmp_path / "missing-corpus"
+    result = prep.validate_inventory(
+        authorized, missing_corpus, qrels, **options
+    )
+    assert result["status"] == "blocked"
+    assert result["blockers"] == ["source-unavailable-or-unreadable"]
+
+
 def test_sources_outside_authorized_root_are_not_read(tmp_path):
     authorized, corpus, qrels, expected_hash = _fixture(tmp_path)
     outside = tmp_path / "outside"

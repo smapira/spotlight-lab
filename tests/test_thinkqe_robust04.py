@@ -1,6 +1,6 @@
 """T5+ focused Robust04 dev ThinkQE campaign config tests."""
 
-from spotlight_lab import compiler, thinkqe_robust04
+from spotlight_lab import compiler, robust04_exhaustive, thinkqe_robust04
 
 
 def test_thinkqe_robust04_config_valid_and_dev_only():
@@ -35,6 +35,37 @@ def test_thinkqe_robust04_config_valid_and_dev_only():
     assert compiler.required_search_queries(normalized["thinkqe-local"]) == 5
     assert compiler.required_search_queries(
         normalized["thinkqe-local-reasoning-off"]) == 5
+
+
+def test_arm_outcome_reports_preflight_verified_coverage():
+    scored = {
+        "aggregate": {"Hit@1": 0.0, "Hit@100": 0.2},
+        "n_scored": 10,
+        "n_excluded_or_disqualified": 0,
+        "topics": [],
+    }
+    attached = thinkqe_robust04._attach_verified_coverage(scored, 1.0)
+
+    assert attached["coverage"] == 1.0
+    assert "coverage" not in scored
+    outcome = robust04_exhaustive._privacy_safe_strategy_result(
+        0,
+        "thinkqe-local",
+        {
+            "schema_version": 1, "source": ["filename"],
+            "extractor": "tokens", "max_terms": 2,
+            "fields": ["kMDItemFSName"], "operator": "OR",
+            "max_queries": 1,
+        },
+        attached,
+        {},
+        (0, 0),
+        (0, 0),
+        None,
+        {},
+    )
+    assert outcome["coverage"] == 1.0
+    assert outcome["candidate_Hit@K"]["hits"] is None
 
 
 def test_thinkqe_robust04_summary_helpers():

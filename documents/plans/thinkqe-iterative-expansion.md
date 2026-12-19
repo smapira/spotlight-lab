@@ -169,3 +169,4 @@ T3 凍結ファイル `configs/strategy-schema-v1.json` と T4 addendum は byte
 - **性能**: focused n=10 では thinkqe-local は baseline と同指標（改善なし）、latency は baseline の約8倍、reasoning-off の約2.4倍。共有 host index と高負荷の影響を受けやすく、より多くの検索を伴う multi-round 設計のコストは大きい。
 - `search_space.rewriter` の grid 列挙は rewriter 名のみで params を表現できないため、thinkqe arm は明示 strategy JSON / 評価 config で定義する必要がある（必要なら将来 `rewriter_arms` 拡張を別 issue で）。
 - 多言語（日本語）での reasoning/expansion の実証は synthetic fixture 外は未実施。
+- **focused dev report の per-arm `coverage` 表記**: 記録済み `results/thinkqe-robust04-dev-v1/report.json` の各 arm 行は `coverage: 0.0` となっている。evaluator が結果 dict に coverage を含めないため privacy-safe 投影が既定値 0.0 を記録したもので、実際の coverage gate は preflight の 80/80 = 1.0（`preflight.coverage`、report.md の coverage 行）で通過している。`thinkqe_robust04.py` は preflight 検証済み coverage を scored 結果へ明示的に付与するよう修正し、synthetic test を追加した（将来の再実行から反映）。記録済み report artifact は履歴として変更していない。
