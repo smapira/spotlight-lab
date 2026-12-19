@@ -514,11 +514,15 @@ uv run python -m spotlight_lab.robust04_covering_runner \
   applied from this config without changing `datasets/robust04_manifest.json`.
   The benchmark inventory/hash and dev-input checks plus 80/80 scoped coverage
   gate run before scoring. Held-out inputs/artifacts are never opened or rerun.
-- Resource bound before execution: 282,480 strategy-input evaluations; 466,080
-  worst-case query calls before exact-query cache reuse (667 no-rewriter, 2,295
-  PRF x 2 searches, 569 q2d). At the historical ~36.3 cache entries/s
-  observation, an all-miss pass is ~3.57 hours query-only; actual unique calls
-  and latency vary with host load and cache reuse.
+- Resource bound and measured dry check: 282,480 strategy-input evaluations;
+  466,080 worst-case query calls before exact-query cache reuse (667
+  no-rewriter, 2,295 PRF x 2 searches, 569 q2d). A no-Spotlight dry enumeration
+  of the 667 no-rewriter strategies on the frozen 80 dev inputs produced 52,240
+  query calls and 33,041 unique compiled query byte strings (14 empty-source
+  strategies issue no searches). At the currently observed ~0.35 new unique
+  Spotlight queries/s under loaded host conditions, the no-rewriter subset
+  alone is >26 hours before q2d/PRF strategies; plan days for the full 3,531-row
+  sweep, not the earlier ~3.57-hour cache-entry estimate.
 - The private run artifacts are `runs/robust04-covering-dev-v1/`
   (`query-cache.sqlite3`, `idf-cache.json`, `shard-*` logs/checkpoints/summary,
   all owner-only). Do not copy raw cache contents into the repository or issue;

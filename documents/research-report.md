@@ -504,15 +504,20 @@ ordinal order (`s0000000000`...), built from:
   comparisons against 33/80, 48/80 (60%), and 64/80 (80%); these are
   exploratory dev targets, not a held-out authorization. Kaseifu Hit@1
   references 0.40/0.44 remain aspirational context only.
-- **Resource estimate (before execution):** 3,531 strategies x 80 dev inputs =
+- **Resource estimate and parent dry check:** 3,531 strategies x 80 dev inputs =
   282,480 strategy-input evaluations; worst-case query calls before exact-query
-  cache reuse = 466,080 (667 no-rewriter x 1, 2,295 PRF x 2, 569 q2d x 1 per
-  input). At the only historical observation (~36.3 cache entries/s in a
-  31-second interval of the stopped full run), an all-miss pass is ~3.57 hours
-  query-only; exact-query reuse makes actual unique calls lower, while scoring
-  overhead and PRF final-query duplication were not measured. The shared host
-  Spotlight index remains a limitation; do not run concurrently with another
-  live Spotlight sweep.
+  cache reuse = 466,080 (667 no-rewriter x 1, 2,295 PRF x 2,569 q2d x 1 per
+  input). A no-Spotlight dry enumeration over the 667 no-rewriter strategies on
+  the frozen 80 dev inputs produced 52,240 query calls and **33,041 unique
+  compiled query byte strings** (14 empty-source strategies fail compile per
+  input and issue no searches). At the currently observed ~0.35 new unique
+  Spotlight queries/s under the loaded shared host index, the no-rewriter
+  subset alone is >26 hours before q2d/PRF strategies, so the full 3,531-row
+  sweep requires days of host time and was not completed in this session. The
+  earlier ~3.57-hour all-miss figure used ~36.3 cache entries/s from a short
+  stopped-run interval and is not a reliable unique-query throughput estimate.
+  The shared host Spotlight index remains a limitation; do not run concurrently
+  with another live Spotlight sweep.
 - **Commands:** `uv run python -m spotlight_lab.robust04_covering_runner
   --design-summary` (no workspace/Spotlight access) prints the exact design
   scope/counts; execution uses
