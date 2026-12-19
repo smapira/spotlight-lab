@@ -420,7 +420,7 @@ uv sync --extra eval --frozen && uv run pytest
 
 ## 8. 横断チェック (X-01–X-03 相当) の結果
 
-- X-01 テスト: 2026-12-16 時点 core `uv run pytest` → 142 passed + 3 skipped、eval extra → 145 passed。2026-12-20 の Robust04 追加後は core → 194 passed（`tests/test_robust04_heldout.py`・`tests/test_d2d_pilot.py`・`tests/test_optimize_cli.py` 等を含む）。2026-12-21 の ThinkQE-inspired 追加後は core → 239 passed + 3 skipped（既存 211 + `test_thinkqe.py` 22 + `test_thinkqe_eval.py` 6）。同日の local provider + focused Robust04 dev 追加後は core → 246 passed + 3 skipped（`test_thinkqe_local.py` 5 + `test_thinkqe_robust04.py` 2 を追加）。既存 T0–T4 テストは全て通過 (破壊なし)。`git diff --check` クリーン。
+- X-01 テスト: 2026-12-16 時点 core `uv run pytest` → 142 passed + 3 skipped、eval extra → 145 passed。2026-12-20 の Robust04 追加後は core → 194 passed（`tests/test_robust04_heldout.py`・`tests/test_d2d_pilot.py`・`tests/test_optimize_cli.py` 等を含む）。2026-12-21 の ThinkQE-inspired 追加後は core → 239 passed + 3 skipped（既存 211 + `test_thinkqe.py` 22 + `test_thinkqe_eval.py` 6）。同日の local provider + focused Robust04 dev 追加後は core → 246 passed + 3 skipped（`test_thinkqe_local.py` 5 + `test_thinkqe_robust04.py` 2 を追加）。その後の #3 不足テスト・#9 coverage 修正・#8 前提実装テスト・#7 covering design テスト追加後は core → 280 passed + 3 skipped。既存 T0–T4 テストは全て通過 (破壊なし)。`git diff --check` クリーン。
 - X-02 再現性 lint: optimizer ledger 43 行 (T3 39 + T4 4) の必須列・hash・判定を検証通過。probe ledger 87 行は privacy 検査通過 (行 shape は probe 固有)。sealed 実行回数は benchmark dir 1 + final dir 1 = 全体 2 (T3/T4 で新規なし)。主指標は凍結 manifest に固定。内部断定文 lint は全 `report.md`・本報告で検出なし。unjudged は `report-only` 運用であり、一律不適合扱いの混入なし (Judged@K 併記・0.5 未満警告)。Robust04 の 3 proposer ledger は各 5 行で privacy 検査通過。
 - X-03 privacy lint: 全 ledger 行の privacy 検査通過 (相対 relpath のみ)。新規 T5 ファイル (`results/final-2026-12-16/*`、export JSON/meta、record manifest) に private 内容・フルパス (home 等)・認証情報の混入なし。Robust04 成果物 (`results/robust04-d2d-dev-v1-*`、`results/robust04-heldout/one-shot.json`、manifest/config) に private document ID・coverage token・private path の混入なし。manifest 内の `/Volumes/SpotlightLab/benchmark` は T2 manifest と同じ指定 research-volume 根であり private ではない。
 - `uv run spotlight-lab doctor` → `ok: true`。`uv.lock` 不変 (`uv sync --frozen` 整合あり、依存追加なし)。
@@ -433,6 +433,100 @@ uv sync --extra eval --frozen && uv run pytest
 4. MRR tie-break の順序ノイズに対する反復測定・分散記録の運用化。
 5. ThinkQE-inspired 反復拡張の実 reasoning model 測定: owner 承認下で local loopback provider と privacy-safe transport を実装し、focused Robust04 dev subset (n=10) を実測した (§3.11)。ただし full 80 dev / 他 model・より大型 model / 日本語 / 本番一般化は未測定。`remote` provider は引き続き未承認 transport のため clean skip のみ。`search_space.rewriter` は params を表現できないため、必要なら `rewriter_arms` 拡張を別 issue で検討する。
 6. destination recommendation・cognitive load の評価は本研究の範囲外であり、別途設計が必要 (Kaseifu 側の利用条件は `documents/validated-strategy.md` §2–§3)。
+
+## 10. Issue #7 systematic covering design (implemented; unscored)
+
+- **Status and honest scope:** this adds a deterministic, dev-only,
+frozen-config systematic expanded search for issue #7. It is a **declared
+covering subset**, not the full Cartesian product: the compiler-supported
+non-LLM product remains 6,345,216,000 strategies (0 invalid under the campaign
+`max_queries_per_topic=8` budget). No live Spotlight scoring was run from this
+worktree; the only dev results remain the historical four-candidate result
+(best Candidate Hit@100 33/80 = 41.25%, Hit@1 0/80, baseline Hit@100 8/80 =
+10.00%) and the consumed one-shot held-out artifact was not opened, changed,
+or rerun.
+- **Design (`robust04-covering-dev-v1`):** 3,531 canonical strategies in stable
+ordinal order (`s0000000000`...), built from:
+  1. anchors: predeclared baseline A (`1ac6283b1b5179b1`) and historical dev
+     best (`c92eaa140905bc25`);
+  2. full-domain single-factor (OAT) sweeps around both anchors covering every
+     compiler-supported non-LLM value: all 15 source subsets, both extractors,
+     `max_terms` 1–32, all 255 nonempty field subsets, both operators,
+     `max_queries` 1–8, all five match modes, all four modifiers, and all 81
+     local non-LLM rewriter arms/parameter combinations;
+  3. complete pairwise coverage over all 36 dimension pairs (2,592
+     `max_terms x rewriter` grid rows + 147 deterministic greedy repair rows =
+     2,739 pairwise strategies; 8,480/8,480 required level pairs covered).
+     Pairwise domains are full schema domains except `fields`, which uses nine
+     declared meaningful choices: eight attribute singletons plus
+     `[kMDItemFSName, kMDItemTextContent]`.
+- **Exact stage counts:** anchors 2; OAT baseline 395 new + anchor; OAT prior
+  best 395 new + anchor; pairwise 2,739; total 3,531. Every compiler-supported
+  non-LLM value appears at least once through OAT; this does not make the
+  design exhaustive over combinations.
+- **Explicit untested residual:** the remaining 6,345,212,469 full-product
+  strategies; the 246 field subsets outside the nine pairwise choices (they
+  are OAT-covered only, not pairwise-crossed); all three-or-more-factor
+  interactions not represented by anchor/OAT/pairwise rows; compiler-supported
+  `query_mode=term-chunks` (outside the frozen nine-axis product);
+  `rewriter=thinkqe`, local/remote reasoning providers, and any LLM expansion;
+  and Spotlight internal ranking weights (not exposed). Exact compiler alias
+  effects are retained rather than silently omitted: `max_queries` 1–8 compiles
+  to one query for non-thinkqe single query_mode, `match=raw` equals
+  `match=exact` for generated terms, and metadata/flat-relpath `dir` can
+  contribute no terms (empty-source strategies yield per-input compile errors
+  with no searches and are still counted).
+- **Runner and privacy/cache semantics:** `src/spotlight_lab/robust04_covering_runner.py`
+  uses the workspace-root interface (`--workspace`, default
+  `~/Documents/kaseifu-benchmark`) and writes only under
+  `runs/robust04-covering-dev-v1/` (fresh path; never repo/corpus). It
+  reuses the existing read-only inventory/hash checks, frozen dev-only inputs,
+  and 80/80 scoped coverage gate. The owner-only SQLite query cache is keyed
+  by corpus/index snapshot, exact compiled query bytes, resolved corpus root,
+  scope hash, path cap, timeout, and adapter protocol; input identity, K,
+  phase, and PRF feedback state are post-retrieval and are not key dimensions,
+  so identical raw results are reused exactly across inputs/phases while every
+  strategy is still scored. Adapter timeouts/nonzero status are per-topic
+  errors, not empty hits, and are not cached. Durable append-only shard logs
+  and atomic checkpoints are contiguous and validated against a run
+  fingerprint on resume. Only aggregate counts/metrics and public strategy
+  values are persisted; topic IDs, paths, terms, queries, and raw rankings
+  remain private in the workspace cache. The outcome projection records the
+  preflight-verified coverage explicitly because `evaluate_campaign` does not
+  echo a `coverage` key (regression tested).
+- **Selection and reporting:** Hit@1 first; Candidate Hit@K / Hit@100
+  secondary (exact numerators/denominators); then MRR@100, fewer
+  errors/timeouts, lower successful-input latency. Each outcome carries paired
+  baseline aggregate cross-tabs (candidate-only/baseline-only/both/neither,
+  paired delta, exact McNemar p for Hit@1 and Hit@100; MRR mean paired delta and
+  win/tie counts) with no per-input rows. Summary JSON reports best completed
+  outcome, its strategy values, full/partial design scope, and bounded
+  comparisons against 33/80, 48/80 (60%), and 64/80 (80%); these are
+  exploratory dev targets, not a held-out authorization. Kaseifu Hit@1
+  references 0.40/0.44 remain aspirational context only.
+- **Resource estimate (before execution):** 3,531 strategies x 80 dev inputs =
+  282,480 strategy-input evaluations; worst-case query calls before exact-query
+  cache reuse = 466,080 (667 no-rewriter x 1, 2,295 PRF x 2, 569 q2d x 1 per
+  input). At the only historical observation (~36.3 cache entries/s in a
+  31-second interval of the stopped full run), an all-miss pass is ~3.57 hours
+  query-only; exact-query reuse makes actual unique calls lower, while scoring
+  overhead and PRF final-query duplication were not measured. The shared host
+  Spotlight index remains a limitation; do not run concurrently with another
+  live Spotlight sweep.
+- **Commands:** `uv run python -m spotlight_lab.robust04_covering_runner
+  --design-summary` (no workspace/Spotlight access) prints the exact design
+  scope/counts; execution uses
+  `uv run python -m spotlight_lab.robust04_covering_runner --workspace
+  "$HOME/Documents/kaseifu-benchmark"` with optional `--shard/--shards` and
+  `--checkpoint-every 100` (see `documents/setup.md` §13). Private dev inputs
+  and the IDF cache follow the existing workspace layout. No new dependencies
+  or `pyproject.toml` changes; `datasets/robust04_manifest.json`, evaluator,
+  qrels, split, budgets, prior results, and all one-shot artifacts are
+  unchanged.
+- **Checks:** `uv run pytest -q tests/test_robust04_covering.py
+  tests/test_robust04_covering_runner.py` -> 14 passed; full
+  `uv run pytest -q` -> 280 passed, 3 skipped; `git diff --check` clean.
+  No live scoring or held-out access is part of this implementation workspace.
 
 ---
 

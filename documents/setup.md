@@ -467,3 +467,64 @@ uv run python -m spotlight_lab.thinkqe_robust04 --workspace "$HOME/Documents/kas
   `results/thinkqe-robust04-dev-v1/report.md` and research report §3.11.
 - Tests: `tests/test_thinkqe_local.py`, `tests/test_thinkqe_robust04.py` plus
   the existing ThinkQE suites.
+
+## 13. Issue #7 systematic covering design (dev-only, additive)
+
+`configs/optimize-robust04-covering-dev-v1.json`,
+`src/spotlight_lab/robust04_covering.py`, and
+`src/spotlight_lab/robust04_covering_runner.py` provide an additive,
+dev-only systematic expanded search. This is a **declared covering subset**
+(3,531 strategies), never the full 6,345,216,000-strategy Cartesian product:
+anchors (baseline + historical dev best) + full-domain single-factor sweeps +
+complete pairwise coverage over declared domains (all 36 dimension pairs;
+`fields` uses 9 meaningful choices for pairwise while all 255 field subsets
+remain in single-factor coverage). Higher-order interactions, 246 non-pairwise
+field subsets, `query_mode=term-chunks`, `thinkqe`/LLM arms, and Spotlight
+internal weights remain explicitly untested.
+
+```bash
+# Print exact scope, stage counts, pair coverage, residual list, and resource
+# bounds without touching the workspace or Spotlight.
+uv run python -m spotlight_lab.robust04_covering_runner --design-summary
+
+# Start or resume the fixed 3,531-strategy dev design in the fresh private
+# run directory runs/robust04-covering-dev-v1 (never repo or corpus).
+uv run python -m spotlight_lab.robust04_covering_runner \
+  --workspace "$HOME/Documents/kaseifu-benchmark"
+
+# Optional explicit sharding; do not run shards concurrently against a loaded
+# shared host Spotlight index. Resuming the same shard verifies its run
+# fingerprint and continues from the durable contiguous checkpoint.
+uv run python -m spotlight_lab.robust04_covering_runner \
+  --workspace "$HOME/Documents/kaseifu-benchmark" --shard 0 --shards 2 \
+  --checkpoint-every 100
+```
+
+- The runner records Hit@1 first, Candidate Hit@K / Hit@100 secondary (exact
+  numerators/denominators), then MRR@100, errors/timeouts, and successful-input
+  latency. Outcomes include aggregate paired baseline cross-tabs (candidate-
+  only/baseline-only/both/neither, paired delta, exact McNemar p; MRR paired
+  delta and wins/ties) and never persist topic/document IDs, paths, terms,
+  queries, or raw rankings. The owner-only SQLite exact-query cache lives under
+  the workspace run directory and is keyed by snapshot + exact query bytes +
+  scope + path cap + timeout + adapter protocol; every strategy is still
+  scored, and identical raw results are reused across inputs/phases.
+- Controls stay consistent with the frozen campaign: dev only, K=100, four
+  workers, 101 scoped paths, 30-second timeout, `max_queries_per_topic=8`
+  applied from this config without changing `datasets/robust04_manifest.json`.
+  The benchmark inventory/hash and dev-input checks plus 80/80 scoped coverage
+  gate run before scoring. Held-out inputs/artifacts are never opened or rerun.
+- Resource bound before execution: 282,480 strategy-input evaluations; 466,080
+  worst-case query calls before exact-query cache reuse (667 no-rewriter, 2,295
+  PRF x 2 searches, 569 q2d). At the historical ~36.3 cache entries/s
+  observation, an all-miss pass is ~3.57 hours query-only; actual unique calls
+  and latency vary with host load and cache reuse.
+- The private run artifacts are `runs/robust04-covering-dev-v1/`
+  (`query-cache.sqlite3`, `idf-cache.json`, `shard-*` logs/checkpoints/summary,
+  all owner-only). Do not copy raw cache contents into the repository or issue;
+  the shard summary JSON is aggregate-only and includes the design scope,
+  completed/partial status, best strategy, and comparison with 33/80 and the
+  aspirational 48/80 and 64/80 dev targets.
+- Existing full-cartesian/staged runners, prior campaign results, the consumed
+  one-shot held-out artifact, evaluator, qrels, split, and base budgets are
+  unchanged. No new dependencies or `pyproject.toml` changes.

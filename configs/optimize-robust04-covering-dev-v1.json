@@ -1,0 +1,167 @@
+{
+  "campaign": "robust04-covering-dev-v1",
+  "description": "Frozen dev-only anchor + full-domain single-factor + complete declared pairwise covering search over the compiler-supported non-LLM Robust04 strategy space.",
+  "base_manifest": "datasets/robust04_manifest.json",
+  "baseline_strategy": "strategies/baseline-a.json",
+  "split": "dev",
+  "dev_inputs": 80,
+  "workspace": {
+    "cli_option": "--workspace",
+    "default": "~/Documents/kaseifu-benchmark",
+    "layout": {
+      "corpus": "corpus/",
+      "qrels": "datasets/robust04/qrels.robust2004.txt",
+      "d2d_source_manifest": "manifests/d2d-seed42-100.json",
+      "private_runs": "runs/"
+    },
+    "environment_variables_required": false
+  },
+  "execution": {
+    "mode": "deterministic-covering",
+    "strategy_limit": 3531,
+    "wallclock_limit_s": null,
+    "strategy_limit_scope": "fixed declared design sequence; no adaptive or time-based truncation",
+    "no_silent_truncation": true,
+    "resume": "durable contiguous ordinal checkpoints per shard with fingerprint validation",
+    "scoring": "every strategy in the fixed ordered design receives a dev outcome; exact raw Spotlight results may be reused from the private query cache",
+    "stop_conditions": [
+      "complete the fixed strategy target",
+      "fail closed at the existing 2 GiB workspace free-space reserve"
+    ]
+  },
+  "budgets": {
+    "max_queries_per_topic": 8,
+    "note": "Applied to dev scoring for this campaign without changing datasets/robust04_manifest.json (which keeps its historical budget of 1)."
+  },
+  "max_search_workers": 4,
+  "max_search_paths": 101,
+  "query_timeout_s": 30,
+  "selection": "Hit@1 first; Candidate Hit@K / Hit@100 secondary; then MRR@100, fewer errors/timeouts, and lower successful-input latency",
+  "metric_order": [
+    "Hit@1",
+    "Candidate Hit@K",
+    "Hit@100",
+    "MRR@100",
+    "errors/timeouts",
+    "successful-input latency"
+  ],
+  "k": 100,
+  "llm": false,
+  "heldout": "prohibited; consumed one-shot artifacts are not opened, created, or rerun",
+  "historical_dev_best": {
+    "strategy_hash": "c92eaa140905bc25",
+    "Hit@100": {"hits": 33, "n": 80, "rate": 0.4125},
+    "Hit@1": {"hits": 0, "n": 80, "rate": 0.0},
+    "note": "Historical four-candidate dev result kept as the comparison reference; not a Kaseifu same-condition control."
+  },
+  "issue_targets_aspirational": {
+    "Hit@100_60pct": {"hits": 48, "n": 80, "rate": 0.6},
+    "Hit@100_80pct": {"hits": 64, "n": 80, "rate": 0.8},
+    "Hit@1_reference_note": "Kaseifu condition-A Hit@1 references 0.40/0.44 are aspirational context only; no pass/fail threshold is implied."
+  },
+  "search_space": {
+    "design": "robust04-covering-dev-v1",
+    "design_note": "Declared subset only: anchors + full-domain single-factor sweeps + complete pairwise coverage over declared domains. This does not execute the full 6,345,216,000-strategy Cartesian product.",
+    "frozen_axes": [
+      "source",
+      "extractor",
+      "max_terms",
+      "fields",
+      "operator",
+      "max_queries",
+      "match",
+      "modifiers",
+      "rewriter"
+    ],
+    "full_cartesian_strategies": 6345216000,
+    "full_domain_sizes": {
+      "source": 15,
+      "extractor": 2,
+      "max_terms": 32,
+      "fields": 255,
+      "operator": 2,
+      "max_queries": 8,
+      "match": 5,
+      "modifiers": 4,
+      "rewriter": 81
+    },
+    "anchors": {
+      "baseline_strategy_hash": "1ac6283b1b5179b1",
+      "prior_dev_best_strategy_hash": "c92eaa140905bc25"
+    },
+    "stage_counts": {
+      "anchor": 2,
+      "oat-baseline": 395,
+      "oat-prior-best": 395,
+      "pairwise": 2739
+    },
+    "total_strategies": 3531,
+    "single_factor_coverage": {
+      "axes": "all nine compiler axes at full schema domains",
+      "field_subsets": 255,
+      "rewriter_arms_and_params": 81,
+      "note": "One-factor-at-a-time around both anchors; every compiler-supported non-LLM value appears at least once in the design."
+    },
+    "pairwise_coverage": {
+      "declared_axis_sizes": {
+        "source": 15,
+        "extractor": 2,
+        "max_terms": 32,
+        "fields": 9,
+        "operator": 2,
+        "max_queries": 8,
+        "match": 5,
+        "modifiers": 4,
+        "rewriter": 81
+      },
+      "meaningful_field_choices": 9,
+      "meaningful_field_choices_description": "eight allowed attribute singletons plus [kMDItemFSName, kMDItemTextContent]",
+      "dimension_pairs_covered": 36,
+      "grid_rows": 2592,
+      "repair_rows": 147,
+      "pairwise_rows": 2739,
+      "required_level_pairs": 8480,
+      "covered_level_pairs": 8480,
+      "missing_level_pairs": 0
+    },
+    "residual_untested": {
+      "higher_order_interactions": "All three-or-more-factor combinations not present in the declared stages remain untested; pairwise coverage is not higher-order coverage.",
+      "non_pairwise_field_subsets": 246,
+      "non_pairwise_field_note": "The 246 field subsets outside the nine declared pairwise choices appear only in OAT around the two anchors.",
+      "query_mode_term_chunks": "Compiler-supported non-LLM query_mode=term-chunks is outside the frozen nine-axis product and not included.",
+      "thinkqe_and_llm": "Excluded; non-LLM design only.",
+      "spotlight_internal_weights": "Not exposed and cannot be enumerated.",
+      "full_cartesian_not_executed": 6345216000
+    }
+  },
+  "cache": {
+    "private": true,
+    "key_dimensions": [
+      "corpus_snapshot",
+      "index_snapshot",
+      "exact_compiled_query_utf8_bytes",
+      "resolved_corpus_root",
+      "scope_hash",
+      "path_cap",
+      "timeout_s",
+      "adapter_protocol"
+    ],
+    "key_note": "Raw adapter results depend only on the scoped root, exact query bytes, snapshot, path cap, timeout, and adapter protocol. Input identity, K, phase, and PRF feedback state apply after raw retrieval and are deliberately not key dimensions; this permits exact cross-input/phase reuse of identical raw results.",
+    "raw_results_location": "workspace runs/robust04-covering-dev-v1/query-cache.sqlite3 only",
+    "public_output": "aggregate counters and metrics only"
+  },
+  "output": {
+    "private": true,
+    "aggregate_only": true,
+    "per_shard_append_only": true,
+    "run_directory": "runs/robust04-covering-dev-v1"
+  },
+  "coverage_gate": {
+    "required": true,
+    "expected_dev_inputs": 80,
+    "dev_scoped_coverage": 1.0,
+    "fail_closed": true,
+    "indexing_repair": "prohibited"
+  },
+  "shared_host_index_caveat": true
+}

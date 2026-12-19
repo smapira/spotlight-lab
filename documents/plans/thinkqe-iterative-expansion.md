@@ -157,7 +157,7 @@ T3 凍結ファイル `configs/strategy-schema-v1.json` と T4 addendum は byte
 
 ## 6. 検証結果
 
-- `uv run pytest -q`: 全テスト成功（既存 239 + 新規 `test_thinkqe_local.py` 5 + `test_thinkqe_robust04.py` 2 = 246 passed, 3 skipped）。
+- `uv run pytest -q`: 全テスト成功（ThinkQE 追加時点 246 passed + 3 skipped、後続の #3/#8/#7 テスト追加後は 280 passed, 3 skipped）。
 - `git diff --check`: クリーン。
 - `uv run python -m spotlight_lab.thinkqe_eval --out-dir results/thinkqe-synthetic-eval-v1` で synthetic 結果を再生成可能（決定的、aggregate-only）。
 - `uv run python -m spotlight_lab.thinkqe_robust04`（loopback local model + authorized workspace）で focused Robust04 dev 結果を再生成可能（aggregate-only; 既存 private cache があれば再利用）。
