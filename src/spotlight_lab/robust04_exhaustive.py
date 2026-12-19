@@ -45,9 +45,77 @@ EXECUTION_SETTINGS = {
     "K": 100,
 }
 
+# The frozen expanded campaign enumerates the pre-ThinkQE local arms. ThinkQE
+# (issue #9) and non-default query modes are separate campaigns; they are
+# listed explicitly in the read-only summary rather than silently omitted.
+FROZEN_REWRITER_ARMS = ("none", "prf", "q2d-distill", "q2d-naive")
+FIXED_DIMENSIONS = {
+    "query_mode": "single",
+    "spotlight_ranking_weights": (
+        "not exposed by Spotlight; TF-IDF weights rank extracted terms only"
+    ),
+}
+EXCLUDED_COMPILER_DIMENSIONS = {
+    "rewriter=thinkqe": (
+        "separate issue #9 campaign; the frozen exhaustive config declares 81 "
+        "local non-ThinkQE arm/parameter combinations"
+    ),
+    "query_mode=term-chunks/rewriter-branches": (
+        "outside the frozen exhaustive axis set; every enumerated strategy uses "
+        "the compiler's default query_mode=single"
+    ),
+}
+NOOP_AND_ALIAS_ACCOUNTING = {
+    "max_queries": (
+        "values 1..8 compile to one query under query_mode=single; all 8 values "
+        "are enumerated as distinct valid ordinals, not omitted"
+    ),
+    "match": (
+        "match=raw and match=exact emit identical predicates for generated token "
+        "terms; all 5 values are enumerated"
+    ),
+    "source": (
+        "metadata and dir origins contribute no terms for flat dev relpaths; all "
+        "15 nonempty source subsets are enumerated, including empty-term cases"
+    ),
+    "rewriter_params": (
+        "omitted or partial parameter dicts normalize to one of the 81 explicit "
+        "parameter combinations; normalized aliases are not separate strategies"
+    ),
+}
+
+
+def _rewriter_value_choices(arm: str) -> list[dict]:
+    """Derive every normalized parameter combination for a frozen arm.
+
+    Values come from the compiler's own parameter specs so a newly added range
+    or parameter cannot be silently omitted. ThinkQE is excluded by arm name
+    (see ``EXCLUDED_COMPILER_DIMENSIONS``), not by dropping individual values.
+    """
+    spec = compiler.REWRITER_PARAM_SPECS.get(arm, {})
+    keys = sorted(spec)
+    if not keys:
+        return [{}]
+    axes: list[list[tuple[str, Any]]] = []
+    for key in keys:
+        entry = spec[key]
+        if isinstance(entry, tuple):
+            minimum, maximum, _default = entry
+            values: list[Any] = list(range(int(minimum), int(maximum) + 1))
+        elif entry.get("type") == "int":
+            values = list(range(int(entry["minimum"]), int(entry["maximum"]) + 1))
+        elif entry.get("type") == "bool":
+            values = [False, True]
+        elif entry.get("type") == "choice":
+            values = list(entry["allowed"])
+        else:
+            raise ValueError(f"unsupported rewriter parameter spec: {arm}.{key}")
+        axes.append([(key, value) for value in values])
+    return [dict(items) for items in itertools.product(*axes)]
+
 
 def _parameter_choices() -> tuple[list, ...]:
-    """Return compiler-ordered Cartesian axes, including every local arm."""
+    """Return compiler-ordered Cartesian axes, including every frozen arm."""
     sources = [
         list(values)
         for size in range(1, len(compiler.ALLOWED_SOURCES) + 1)
@@ -58,15 +126,10 @@ def _parameter_choices() -> tuple[list, ...]:
         for size in range(1, len(compiler.ALLOWED_ATTRIBUTES) + 1)
         for values in itertools.combinations(compiler.ALLOWED_ATTRIBUTES, size)
     ]
-    rewriters: list[tuple[str, dict]] = [("none", {})]
-    for feedback_docs, expansion_terms in itertools.product(range(1, 9), repeat=2):
-        rewriters.append(("prf", {
-            "feedback_docs": feedback_docs,
-            "expansion_terms": expansion_terms,
-        }))
-    for arm in ("q2d-distill", "q2d-naive"):
+    rewriters: list[tuple[str, dict]] = []
+    for arm in FROZEN_REWRITER_ARMS:
         rewriters.extend(
-            (arm, {"expansion_terms": amount}) for amount in range(1, 9)
+            (arm, params) for params in _rewriter_value_choices(arm)
         )
     return (
         sources,
@@ -138,6 +201,21 @@ def _campaign_scoring_manifest(base_manifest: dict) -> dict:
     return manifest
 
 
+def _execution_settings(base_manifest: dict) -> dict:
+    """Read and verify frozen execution settings without mutating the manifest."""
+    config = _campaign_config()
+    settings = {
+        "adapter": "mdfind -onlyin",
+        "timeout_s": float(config.get("query_timeout_s", 30.0)),
+        "workers": int(config.get("max_search_workers", 4)),
+        "max_paths": int(config.get("max_search_paths", 101)),
+        "K": int(base_manifest.get("k", 100)),
+    }
+    if settings != EXECUTION_SETTINGS:
+        raise ValueError("execution settings do not match frozen exhaustive campaign")
+    return settings
+
+
 def _validate_factorized_domains() -> dict:
     """Use the real compiler to verify every independent accepted value.
 
@@ -196,30 +274,84 @@ def _validate_factorized_domains() -> dict:
 
 
 def validated_space_summary() -> dict:
-    """Return exact counts for the full compiler-supported product."""
+    """Return exact counts for the full frozen compiler-supported product."""
     domain_checks = _validate_factorized_domains()
     accepted_domains = [
         len(AXES[0]), len(AXES[1]), len(AXES[2]), len(AXES[3]),
         len(AXES[4]), len(AXES[5]), len(AXES[6]), len(AXES[7]), len(AXES[8]),
     ]
-    if any(domain_checks["invalid_by_axis"].values()):
-        accepted = math.prod(
-            domain_checks["accepted_by_axis"][name]
-            for name in AXIS_NAMES
-        )
-    else:
-        accepted = math.prod(accepted_domains)
+    accepted_by_axis = domain_checks["accepted_by_axis"]
+    invalid_by_axis = domain_checks["invalid_by_axis"]
+    any_invalid = any(invalid_by_axis.values())
+    accepted = (
+        math.prod(accepted_by_axis[name] for name in AXIS_NAMES)
+        if any_invalid else math.prod(accepted_domains)
+    )
     prevalidation = math.prod(len(axis) for axis in AXES)
+    config = _campaign_config()
+    declared = config.get("search_space") or {}
+    expected_validated = declared.get("expected_validated_strategies")
+    expected_prevalidation = (
+        (config.get("execution") or {}).get("prevalidation_bound")
+    )
+    expected_invalid = declared.get("invalid_strategies")
+    frozen_config_checks = {
+        "path": "configs/optimize-robust04-expanded-dev-v1.json",
+        "expected_validated_strategies": expected_validated,
+        "validated_matches_expected": (
+            expected_validated is None
+            or (type(expected_validated) is int and expected_validated == accepted)
+        ),
+        "expected_prevalidation_bound": expected_prevalidation,
+        "prevalidation_matches_expected": (
+            expected_prevalidation is None
+            or (type(expected_prevalidation) is int
+                and expected_prevalidation == prevalidation)
+        ),
+        "expected_invalid_strategies": expected_invalid,
+        "invalid_matches_expected": (
+            expected_invalid is None
+            or (type(expected_invalid) is int
+                and expected_invalid == prevalidation - accepted)
+        ),
+    }
     return {
         "campaign": CAMPAIGN,
         "prevalidation_bound": prevalidation,
         "validated_total": accepted,
         "invalid_total": prevalidation - accepted,
         "axis_sizes": dict(zip(AXIS_NAMES, accepted_domains)),
+        "accepted_axis_values": dict(accepted_by_axis),
+        "invalid_by_axis": dict(invalid_by_axis),
+        "axis_values_checked": sum(
+            accepted_by_axis[name] + invalid_by_axis[name]
+            for name in AXIS_NAMES
+        ),
         "compiler_domain_checks": domain_checks,
         "campaign_budgets": _campaign_budgets(),
+        "fixed_dimensions": dict(FIXED_DIMENSIONS),
+        "excluded_compiler_dimensions": dict(EXCLUDED_COMPILER_DIMENSIONS),
+        "noop_and_alias_accounting": dict(NOOP_AND_ALIAS_ACCOUNTING),
+        "frozen_config_checks": frozen_config_checks,
         "enumeration": "lexicographic-cartesian-by-compiler-domain-order",
     }
+
+
+def _require_exhaustive_space(summary: dict) -> None:
+    """Refuse to enumerate or claim a space that is not the frozen target."""
+    if summary.get("invalid_total") != 0:
+        raise ValueError(
+            "validated space contains compiler-rejected axis values "
+            "(invalid_total is non-zero)"
+        )
+    checks = summary.get("frozen_config_checks") or {}
+    for key in (
+        "validated_matches_expected",
+        "prevalidation_matches_expected",
+        "invalid_matches_expected",
+    ):
+        if checks.get(key) is False:
+            raise ValueError("validated space does not match frozen exhaustive campaign")
 
 
 def strategy_at(ordinal: int, *, validate: bool = True) -> dict:
@@ -239,7 +371,9 @@ def strategy_at(ordinal: int, *, validate: bool = True) -> dict:
 
 def iter_strategies(start: int = 0, stop: int | None = None) -> Iterable[tuple[int, str, dict]]:
     """Stream `(ordinal, stable ID, validated strategy)` over an ordinal range."""
-    total = math.prod(len(axis) for axis in AXES)
+    summary = validated_space_summary()
+    _require_exhaustive_space(summary)
+    total = summary["validated_total"]
     end = total if stop is None else stop
     if type(start) is not int or type(end) is not int or not 0 <= start <= end <= total:
         raise ValueError("invalid strategy ordinal range")
@@ -310,15 +444,22 @@ class PrivateQueryCache:
         index_snapshot: str,
         corpus_root: Path,
         input_records: dict[str, dict],
+        execution_settings: dict | None = None,
     ):
         self.path = path
-        _ensure_workspace_reserve(self.path)
+        if self.path.is_symlink():
+            raise ValueError("private query cache must not be a symlink")
         self.path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
         os.chmod(self.path.parent, 0o700)
+        _ensure_workspace_reserve(self.path)
         self.corpus_snapshot = corpus_snapshot
         self.index_snapshot = index_snapshot
         self.corpus_root = corpus_root
         self.input_records = input_records
+        self.execution_settings = dict(
+            execution_settings if execution_settings is not None
+            else EXECUTION_SETTINGS
+        )
         self.scope_hash = _canonical_digest({"scope": str(corpus_root)})
         if self.path.is_symlink():
             raise ValueError("private query cache must not be a symlink")
@@ -347,10 +488,11 @@ class PrivateQueryCache:
             input_identity=input_identity,
             input_sha256=str(record.get("sha256", "")),
             query=query,
-            k=EXECUTION_SETTINGS["K"],
+            k=int(self.execution_settings.get("K", EXECUTION_SETTINGS["K"])),
             scope_hash=self.scope_hash,
-            path_cap=EXECUTION_SETTINGS["max_paths"],
-            execution_settings=EXECUTION_SETTINGS,
+            path_cap=int(self.execution_settings.get(
+                "max_paths", EXECUTION_SETTINGS["max_paths"])),
+            execution_settings=self.execution_settings,
             phase=phase,
             feedback_state=feedback_state,
         )
@@ -384,6 +526,26 @@ class PrivateQueryCache:
     @search_fn.setter
     def search_fn(self, value):
         self._search_fn = value
+
+    def storage_stats(self) -> dict:
+        """Return aggregate-only row/size accounting for the private cache."""
+        with self.lock:
+            row = self.connection.execute(
+                "SELECT COUNT(*), COALESCE(SUM(LENGTH(cache_key)), 0), "
+                "COALESCE(SUM(LENGTH(result_json)), 0) FROM results"
+            ).fetchone()
+        def size_of(candidate: Path) -> int:
+            try:
+                return int(candidate.stat().st_size)
+            except OSError:
+                return 0
+        return {
+            "rows": int(row[0] or 0),
+            "key_bytes": int(row[1] or 0),
+            "result_bytes": int(row[2] or 0),
+            "db_bytes": size_of(self.path),
+            "wal_bytes": size_of(Path(f"{self.path}-wal")),
+        }
 
     def close(self):
         self.connection.commit()
@@ -510,6 +672,9 @@ class ShardJournal:
         self.completed = 0
         self.aggregate = _empty_aggregate()
         self.has_checkpoint = False
+        self.checkpoint_count = 0
+        self.log_bytes = 0
+        self.checkpoint_bytes = 0
         if self.log_path.exists():
             with self.log_path.open("r+b") as stream:
                 while line := stream.readline():
@@ -529,7 +694,10 @@ class ShardJournal:
                         os.fsync(stream.fileno())
                         break
                     if not isinstance(row, dict) or "next_ordinal" not in row:
-                        continue
+                        stream.truncate(line_start)
+                        stream.flush()
+                        os.fsync(stream.fileno())
+                        break
                     if row.get("campaign") != CAMPAIGN:
                         raise ValueError("aggregate checkpoint campaign mismatch")
                     if row.get("first_ordinal") != start + self.completed:
@@ -545,35 +713,85 @@ class ShardJournal:
                         raise ValueError("aggregate checkpoint contents are invalid")
                     self.completed = next_ordinal - start
                     self.aggregate = row["aggregate"]
+                    self.checkpoint_count += 1
                     self.has_checkpoint = True
+            self.log_bytes = self.log_path.stat().st_size
         if self.completed > stop - start:
             raise ValueError("shard aggregate log is not a contiguous prefix")
         self.next_ordinal = start + self.completed
         if self.checkpoint_path.exists():
-            checkpoint = json.loads(self.checkpoint_path.read_text(encoding="utf-8"))
-            if (checkpoint.get("shard") != shard
+            try:
+                checkpoint = json.loads(
+                    self.checkpoint_path.read_text(encoding="utf-8")
+                )
+            except (OSError, UnicodeError, json.JSONDecodeError) as error:
+                raise ValueError("shard checkpoint is unreadable") from error
+            if (not isinstance(checkpoint, dict)
+                    or checkpoint.get("shard") != shard
                     or checkpoint.get("campaign") != CAMPAIGN
-                    or checkpoint.get("range") != [start, stop]
-                    or checkpoint.get("completed") != self.completed
+                    or checkpoint.get("range") != [start, stop]):
+                raise ValueError("shard checkpoint belongs to another run")
+            checkpoint_completed = checkpoint.get("completed")
+            if (type(checkpoint_completed) is not int
+                    or not 0 <= checkpoint_completed <= self.completed):
+                raise ValueError("shard checkpoint is ahead of its aggregate log")
+            if (checkpoint_completed != self.completed
                     or checkpoint.get("next_ordinal") != self.next_ordinal
                     or checkpoint.get("aggregate") != self.aggregate):
-                raise ValueError("shard checkpoint does not match its log")
+                # The append-only log is the durable recovery frontier. A
+                # crash between the log fsync and atomic checkpoint replace
+                # leaves a stale checkpoint file; repair it from the log.
+                self._write_checkpoint()
+            else:
+                self.checkpoint_bytes = self.checkpoint_path.stat().st_size
+        elif self.has_checkpoint:
+            # Crash after the first durable log append and before the first
+            # checkpoint file was written: recreate it from the log.
+            self._write_checkpoint()
+
+    def _checkpoint_payload(self) -> dict:
+        return {
+            "campaign": CAMPAIGN,
+            "shard": self.shard,
+            "range": [self.start, self.stop],
+            "next_ordinal": self.next_ordinal,
+            "completed": self.completed,
+            "complete": self.next_ordinal == self.stop,
+            "aggregate": self.aggregate,
+        }
+
+    def _write_checkpoint(self) -> None:
+        _atomic_private_json(self.checkpoint_path, self._checkpoint_payload())
+        self.checkpoint_bytes = self.checkpoint_path.stat().st_size
+
+    def storage_stats(self) -> dict:
+        """Return aggregate-only checkpoint/log accounting (no strategy data)."""
+        return {
+            "checkpoint_count": int(self.checkpoint_count),
+            "log_bytes": int(self.log_bytes),
+            "checkpoint_bytes": int(self.checkpoint_bytes),
+            "completed": int(self.completed),
+            "next_ordinal": int(self.next_ordinal),
+        }
 
     def append_checkpoint(self, next_ordinal: int, aggregate: dict) -> None:
         first_ordinal = self.next_ordinal
         if (type(next_ordinal) is not int
                 or not first_ordinal < next_ordinal <= self.stop):
             raise ValueError("aggregate checkpoint is not the next contiguous range")
+        if not isinstance(aggregate, dict):
+            raise ValueError("aggregate checkpoint must be an object")
         _ensure_workspace_reserve(self.log_path)
+        encoded = json.dumps({
+            "campaign": CAMPAIGN,
+            "shard": self.shard,
+            "first_ordinal": first_ordinal,
+            "next_ordinal": next_ordinal,
+            "completed": next_ordinal - self.start,
+            "aggregate": aggregate,
+        }, sort_keys=True, separators=(",", ":")) + "\n"
         with self.log_path.open("a", encoding="utf-8") as stream:
-            stream.write(json.dumps({
-                "campaign": CAMPAIGN,
-                "shard": self.shard,
-                "first_ordinal": first_ordinal,
-                "next_ordinal": next_ordinal,
-                "completed": next_ordinal - self.start,
-                "aggregate": aggregate,
-            }, sort_keys=True, separators=(",", ":")) + "\n")
+            stream.write(encoded)
             stream.flush()
             os.fsync(stream.fileno())
         os.chmod(self.log_path, 0o600)
@@ -581,15 +799,9 @@ class ShardJournal:
         self.next_ordinal = next_ordinal
         self.aggregate = aggregate
         self.has_checkpoint = True
-        _atomic_private_json(self.checkpoint_path, {
-            "campaign": CAMPAIGN,
-            "shard": self.shard,
-            "range": [self.start, self.stop],
-            "next_ordinal": self.next_ordinal,
-            "completed": self.completed,
-            "complete": self.next_ordinal == self.stop,
-            "aggregate": aggregate,
-        })
+        self.checkpoint_count += 1
+        self.log_bytes = self.log_path.stat().st_size
+        self._write_checkpoint()
 
 
 def verify_shard_union(ranges: Iterable[tuple[int, int]], total: int) -> bool:
@@ -797,9 +1009,17 @@ def _privacy_safe_strategy_result(
     latency = scored.get("latency_s", {})
     hits = []
     # The evaluator uses metric-name conventions from manifest K.
-    hit1 = _metric(aggregate, "Hit@1")
-    hitk = _metric(aggregate, "Hit@100")
-    mrr = _metric(aggregate, "MRR@100")
+    hit1 = _metric(aggregate, "Hit@1") if n_scored else None
+    hitk = _metric(aggregate, "Hit@100") if n_scored else None
+    mrr = _metric(aggregate, "MRR@100") if n_scored else None
+    coverage_value = scored.get("coverage")
+    coverage = (
+        float(coverage_value)
+        if isinstance(coverage_value, (int, float))
+        and not isinstance(coverage_value, bool)
+        and math.isfinite(coverage_value)
+        else 0.0
+    )
 
     topic_rows = [
         row for row in scored.get("topics", [])
@@ -819,7 +1039,10 @@ def _privacy_safe_strategy_result(
         hits.append({"metric": "Hit@1", "rate": hit1, "hits": exact_hits("Hit@1"), "n": n_scored})
     if hitk is not None:
         hits.append({"metric": "Candidate Hit@100", "rate": hitk, "hits": exact_hits("Hit@100"), "n": n_scored})
-    zero_candidates = sum(not ranking for ranking in rankings.values())
+    zero_candidates = sum(
+        1 for topic_id, ranking in rankings.items()
+        if not errors.get(topic_id) and not ranking
+    )
     if latencies is not None:
         successful_latencies = sorted(
             float(value)
@@ -866,7 +1089,7 @@ def _privacy_safe_strategy_result(
         "n_scored": n_scored,
         "latency_n": latency_n,
         "n_excluded": int(scored.get("n_excluded_or_disqualified") or 0),
-        "coverage": float(scored.get("coverage", 0.0)),
+        "coverage": coverage,
         "zero_candidates": zero_candidates,
         "errors": error_count,
         "timeouts": timeout_count,
@@ -894,6 +1117,165 @@ def _select_best(current: dict | None, candidate: dict) -> dict:
     return candidate if current is None or key(candidate) > key(current) else current
 
 
+def _attach_verified_coverage(scored: dict, coverage: float) -> dict:
+    """Echo the verified campaign coverage into one scored outcome."""
+    updated = dict(scored)
+    updated["coverage"] = float(coverage)
+    return updated
+
+
+def _score_with_error_exclusions(
+    rankings: dict,
+    latencies: dict,
+    dev_qrels: dict,
+    errors: dict | None,
+    num_queries: dict | None,
+    *,
+    scoring_manifest: dict,
+    corpus_snapshot: str,
+    verified_coverage: float,
+) -> dict:
+    """Score only successfully completed topics; count errors as excluded."""
+    from . import optimizer
+
+    error_ids = {
+        topic_id for topic_id, error in (errors or {}).items() if error
+    }
+    scored_qrels = {
+        topic_id: qrels
+        for topic_id, qrels in dev_qrels.items()
+        if topic_id not in error_ids
+    }
+    scored = optimizer._score_rankings(
+        rankings,
+        latencies,
+        scored_qrels,
+        scoring_manifest,
+        corpus_snapshot=corpus_snapshot,
+        coverage=float(verified_coverage),
+        use_ir_measures=None,
+        num_queries=num_queries,
+    )
+    if error_ids:
+        scored = dict(scored)
+        scored["n_excluded_or_disqualified"] = (
+            int(scored.get("n_excluded_or_disqualified", 0)) + len(error_ids)
+        )
+        reasons = dict(scored.get("exclusions_by_reason", {}))
+        reasons["search-error"] = reasons.get("search-error", 0) + len(error_ids)
+        scored["exclusions_by_reason"] = reasons
+        rows = list(scored.get("topics", []))
+        seen = {
+            row.get("topic_id") for row in rows if isinstance(row, dict)
+        }
+        for topic_id in sorted(error_ids):
+            if topic_id not in seen:
+                rows.append({
+                    "topic_id": topic_id,
+                    "status": "excluded",
+                    "reason": "search-error",
+                    "metrics": {},
+                    "latency_s": 0.0,
+                    "cost": 0.0,
+                    "num_queries": 0,
+                    "num_retrieved": 0,
+                    "empty": True,
+                    "self_excluded": False,
+                })
+        scored["topics"] = rows
+        scored["n_topics"] = len(rows)
+        scored["exclusion_rate"] = (
+            (len(rows) - int(scored.get("n_scored", 0))) / len(rows)
+            if rows else 0.0
+        )
+    return _attach_verified_coverage(scored, verified_coverage)
+
+
+def _scoped_search(
+    spotlight_mod,
+    root: Path,
+    query: str,
+    *,
+    timeout_s: float,
+    max_paths: int,
+):
+    """Run one scoped search and surface timeout/failure as an explicit error."""
+    result = spotlight_mod.search(
+        root, query, timeout=timeout_s, max_paths=max_paths
+    )
+    if getattr(result, "timed_out", False):
+        raise RuntimeError("search-timeout")
+    if int(getattr(result, "returncode", 0)) != 0:
+        raise RuntimeError("search-failed")
+    return result
+
+
+def _checkpoint_counts(
+    run_dir: Path,
+) -> tuple[dict[int, int], dict[int, tuple[int, int]]]:
+    counts: dict[int, int] = {}
+    recorded_ranges: dict[int, tuple[int, int]] = {}
+    for checkpoint_path in sorted(
+        run_dir.glob("shard-*.aggregate.checkpoint.json")
+    ):
+        checkpoint = json.loads(checkpoint_path.read_text(encoding="utf-8"))
+        if not isinstance(checkpoint, dict) or "shard" not in checkpoint:
+            raise ValueError("shard summary checkpoint is invalid")
+        shard_index = int(checkpoint["shard"])
+        counts[shard_index] = int(checkpoint.get("completed", 0))
+        recorded_ranges[shard_index] = tuple(checkpoint.get("range", ()))
+    return counts, recorded_ranges
+
+
+def _checkpoint_completion(
+    run_dir: Path,
+    ranges: Iterable[tuple[int, int]],
+    total: int,
+) -> dict:
+    """Return aggregate-only per-shard progress and complete-union status."""
+    expected_ranges = tuple(ranges)
+    checkpoint_counts, checkpoint_ranges = _checkpoint_counts(run_dir)
+    for index, (range_start, range_stop) in enumerate(expected_ranges):
+        if range_start == range_stop and index not in checkpoint_counts:
+            checkpoint_counts[index] = 0
+            checkpoint_ranges[index] = (range_start, range_stop)
+    ranges_match = (
+        set(checkpoint_ranges) == set(range(len(expected_ranges)))
+        and all(
+            checkpoint_ranges[index] == expected_ranges[index]
+            for index in range(len(expected_ranges))
+        )
+    )
+    completed_total = sum(
+        int(checkpoint_counts.get(index, 0))
+        for index in range(len(expected_ranges))
+    )
+    progress = [
+        {
+            "shard": index,
+            "range": [range_start, range_stop],
+            "completed": int(checkpoint_counts.get(index, 0)),
+            "complete": (
+                int(checkpoint_counts.get(index, 0)) == range_stop - range_start
+            ),
+            "recorded_range_matches": (
+                checkpoint_ranges.get(index) == (range_start, range_stop)
+            ),
+        }
+        for index, (range_start, range_stop) in enumerate(expected_ranges)
+    ]
+    return {
+        "checkpoint_counts": checkpoint_counts,
+        "checkpoint_ranges_match": ranges_match,
+        "completed_total": completed_total,
+        "full_search_complete": (
+            ranges_match
+            and verify_completed_counts(checkpoint_counts, expected_ranges, total)
+        ),
+        "shard_progress": progress,
+    }
+
+
 def run_exhaustive(
     *,
     workspace: Path,
@@ -909,6 +1291,7 @@ def run_exhaustive(
         raise ValueError("checkpoint interval must be positive")
     workspace = workspace.resolve(strict=True)
     summary = validated_space_summary()
+    _require_exhaustive_space(summary)
     total = summary["validated_total"]
     ranges = shard_ranges(total, shard_count)
     if type(shard) is not int or not 0 <= shard < shard_count:
@@ -922,6 +1305,10 @@ def run_exhaustive(
     if (_within(run_dir, repo_root) or _within(run_dir, corpus_root)
             or not _within(run_dir, workspace)):
         raise ValueError("campaign output overlaps protected data")
+    if (_within(private_input_dir, repo_root)
+            or _within(private_input_dir, corpus_root)
+            or not _within(private_input_dir, workspace)):
+        raise ValueError("private input directory overlaps protected data")
     run_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
     os.chmod(run_dir, 0o700)
 
@@ -942,6 +1329,7 @@ def run_exhaustive(
     base_manifest_path = repo_root / "datasets" / "robust04_manifest.json"
     base_manifest = json.loads(base_manifest_path.read_text(encoding="utf-8"))
     scoring_manifest = _campaign_scoring_manifest(base_manifest)
+    settings = _execution_settings(base_manifest)
     members_path, qrels_path = _prepare_dev_only(
         workspace, private_input_dir, base_manifest
     )
@@ -979,6 +1367,7 @@ def run_exhaustive(
         "total": 80,
         "coverage": 1.0,
     }, sort_keys=True), flush=True)
+    verified_coverage = float(coverage.get("coverage", 0.0))
 
     snapshot = benchmark.corpus_snapshot(corpus_root, include_files=False)
     if snapshot.get("digest") != base_manifest.get("expected_snapshot"):
@@ -1004,11 +1393,12 @@ def run_exhaustive(
         "cache_status": idf_status,
     }, sort_keys=True), flush=True)
     corpus_texts = benchmark.CorpusTextStore(corpus_root)
-    search_fn = lambda root, query: spotlight.search(
+    search_fn = lambda root, query: _scoped_search(
+        spotlight,
         root,
         query,
-        timeout=EXECUTION_SETTINGS["timeout_s"],
-        max_paths=EXECUTION_SETTINGS["max_paths"],
+        timeout_s=settings["timeout_s"],
+        max_paths=settings["max_paths"],
     )
     input_records = {
         record["relpath"]: record for record in members["files"]
@@ -1019,6 +1409,7 @@ def run_exhaustive(
         index_snapshot=index_snapshot,
         corpus_root=corpus_root,
         input_records=input_records,
+        execution_settings=settings,
     )
     cache.search_fn = search_fn
     cache_start = (cache.hits, cache.misses)
@@ -1026,9 +1417,19 @@ def run_exhaustive(
     journal = ShardJournal(run_dir, shard, start, stop, total)
     aggregate = journal.aggregate
 
-    baseline_strategy = json.loads(
-        (repo_root / "strategies" / "baseline-a.json").read_text(encoding="utf-8")
+    baseline_rel = _campaign_config().get(
+        "baseline_strategy", "strategies/baseline-a.json"
     )
+    if (not isinstance(baseline_rel, str) or not baseline_rel
+            or Path(baseline_rel).is_absolute()):
+        raise ValueError("invalid frozen baseline strategy path")
+    baseline_strategy = json.loads(
+        (repo_root / baseline_rel).read_text(encoding="utf-8")
+    )
+    expected_baseline_hash = base_manifest.get("baseline_strategy_hash")
+    if (expected_baseline_hash
+            and compiler.strategy_hash(baseline_strategy) != expected_baseline_hash):
+        raise ValueError("baseline strategy hash does not match frozen manifest")
     # Recompute baseline per-input outcomes in memory on resume; raw outcomes
     # are not persisted and the exact query cache avoids duplicate Spotlight.
     baseline_data = optimizer._execute_strategy(
@@ -1037,22 +1438,25 @@ def run_exhaustive(
         corpus_texts=corpus_texts,
         corpus_root=corpus_root,
         search_fn=search_fn,
-        k=100,
+        k=settings["K"],
         idf=idf,
         pseudodoc_provider=None,
-        max_search_workers=EXECUTION_SETTINGS["workers"],
+        max_search_workers=settings["workers"],
         search_cache=cache,
     )
     baseline_rankings, _, baseline_latencies, baseline_errors, baseline_queries, _ = baseline_data
-    baseline_scored = optimizer._score_rankings(
+    baseline_error_ids = {
+        topic_id for topic_id, error in baseline_errors.items() if error
+    }
+    baseline_scored = _score_with_error_exclusions(
         baseline_rankings,
         baseline_latencies,
         dev_qrels,
-        scoring_manifest,
+        baseline_errors,
+        baseline_queries,
+        scoring_manifest=scoring_manifest,
         corpus_snapshot=snapshot["digest"],
-        coverage=1.0,
-        use_ir_measures=None,
-        num_queries=baseline_queries,
+        verified_coverage=verified_coverage,
     )
     baseline_rows = baseline_scored.get("topics", [])
     baseline_outcome = _privacy_safe_strategy_result(
@@ -1070,11 +1474,11 @@ def run_exhaustive(
     aggregate["baseline"] = baseline_outcome
 
     strategy_loop_begin = time.monotonic()
-    other_completed = 0
-    for checkpoint_path in run_dir.glob("shard-*.aggregate.checkpoint.json"):
-        checkpoint = json.loads(checkpoint_path.read_text(encoding="utf-8"))
-        if checkpoint.get("shard") != shard:
-            other_completed += int(checkpoint.get("completed", 0))
+    checkpoint_counts_start, _ = _checkpoint_counts(run_dir)
+    other_completed = sum(
+        completed for index, completed in checkpoint_counts_start.items()
+        if index != shard
+    )
     for ordinal, strategy_id, strategy in iter_strategies(journal.next_ordinal, stop):
         before = (cache.hits, cache.misses)
         try:
@@ -1084,30 +1488,28 @@ def run_exhaustive(
                 corpus_texts=corpus_texts,
                 corpus_root=corpus_root,
                 search_fn=search_fn,
-                k=100,
+                k=settings["K"],
                 idf=idf,
                 pseudodoc_provider=None,
-                max_search_workers=EXECUTION_SETTINGS["workers"],
+                max_search_workers=settings["workers"],
                 search_cache=cache,
             )
             rankings, _queries, latencies, errors, num_queries, _expansions = result
-            scored = optimizer._score_rankings(
+            scored = _score_with_error_exclusions(
                 rankings,
                 latencies,
                 dev_qrels,
-                scoring_manifest,
+                errors,
+                num_queries,
+                scoring_manifest=scoring_manifest,
                 corpus_snapshot=snapshot["digest"],
-                coverage=1.0,
-                use_ir_measures=None,
-                num_queries=num_queries,
+                verified_coverage=verified_coverage,
             )
             paired = optimizer._paired_baseline_comparison(
                 baseline_rows,
                 scored.get("topics", []),
-                k=100,
-                baseline_error_ids={
-                    topic_id for topic_id, error in baseline_errors.items() if error
-                },
+                k=settings["K"],
+                baseline_error_ids=baseline_error_ids,
                 candidate_error_ids={
                     topic_id for topic_id, error in errors.items() if error
                 },
@@ -1163,6 +1565,8 @@ def run_exhaustive(
 
     strategy_loop_s = time.monotonic() - strategy_loop_begin
     elapsed_s = time.monotonic() - invocation_begin
+    cache_storage = cache.storage_stats()
+    journal_storage = journal.storage_stats()
     cache.close()
     best = aggregate.get("best")
     if best is not None:
@@ -1170,21 +1574,7 @@ def run_exhaustive(
             **best,
             "strategy": strategy_at(int(best["ordinal"])),
         }
-    checkpoint_counts = {}
-    checkpoint_ranges = {}
-    for checkpoint_path in run_dir.glob("shard-*.aggregate.checkpoint.json"):
-        checkpoint = json.loads(checkpoint_path.read_text(encoding="utf-8"))
-        checkpoint_counts[int(checkpoint["shard"])] = int(checkpoint["completed"])
-        checkpoint_ranges[int(checkpoint["shard"])] = tuple(checkpoint["range"])
-    for index, (range_start, range_stop) in enumerate(ranges):
-        if range_start == range_stop and index not in checkpoint_counts:
-            checkpoint_counts[index] = 0
-            checkpoint_ranges[index] = (range_start, range_stop)
-    checkpoint_ranges_match = (
-        set(checkpoint_ranges) == set(range(len(ranges)))
-        and all(checkpoint_ranges[index] == ranges[index]
-                for index in range(len(ranges)))
-    )
+    completion = _checkpoint_completion(run_dir, ranges, total)
     result = {
         "campaign": CAMPAIGN,
         "shard": shard,
@@ -1195,14 +1585,19 @@ def run_exhaustive(
         "accepted_total": summary["validated_total"],
         "invalid_total": summary["invalid_total"],
         "scoring_budgets": scoring_manifest["budgets"],
-        "completed_total": sum(checkpoint_counts.values()),
-        "full_search_complete": (
-            checkpoint_ranges_match
-            and verify_completed_counts(checkpoint_counts, ranges, total)
-        ),
+        "completed_total": completion["completed_total"],
+        "full_search_complete": completion["full_search_complete"],
+        "shard_progress": completion["shard_progress"],
+        "checkpoint_every": checkpoint_every,
+        "storage": {
+            "checkpoint": journal_storage,
+            "cache": cache_storage,
+            "min_free_reserve_bytes": MIN_FREE_BYTES,
+        },
+        "execution_settings": settings,
         "elapsed_s_this_invocation": elapsed_s,
         "elapsed_s_strategy_loop": strategy_loop_s,
-        "coverage": {"found": 80, "total": 80, "rate": 1.0},
+        "coverage": {"found": 80, "total": 80, "rate": verified_coverage},
         "idf_cache": idf_status,
         "cache_hits": aggregate["cache_hits"],
         "cache_misses": aggregate["cache_misses"],
@@ -1247,7 +1642,7 @@ def main(argv: list[str] | None = None) -> int:
                 shard_count=args.shards,
                 checkpoint_every=args.checkpoint_every,
             )
-    except (OSError, RuntimeError, sqlite3.Error, ValueError) as error:
+    except (OSError, RuntimeError, sqlite3.Error, ValueError, TypeError, KeyError) as error:
         # Exception messages may contain restricted workspace paths or content.
         print(json.dumps({
             "campaign": CAMPAIGN,

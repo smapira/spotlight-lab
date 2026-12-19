@@ -283,21 +283,63 @@ The corpus, source manifest, qrels, and Spotlight index are read-only.
 ### Exhaustive workload and reporting
 
 - The compiler-validated target is 6,345,216,000 strategies with 0 invalid
-  values under the campaign `max_queries_per_topic=8` budget. The streaming
-  enumerator uses stable ordinal IDs and direct unranking; it never
-  materializes the Cartesian product. There is no trial or wall-clock cutoff.
+  values under the campaign `max_queries_per_topic=8` budget. All 404 declared
+  axis values are checked against the real compiler (15 source subsets, 2
+  extractors, 32 `max_terms`, 255 field subsets, 2 operators, 8 `max_queries`,
+  5 match modes, 4 modifiers, 81 local arm/parameter combinations). The
+  streaming enumerator uses stable ordinal IDs and direct unranking; it never
+  materializes the Cartesian product, and it refuses to enumerate or resume if
+  any declared axis value is compiler-rejected or the count no longer matches
+  the frozen config. There is no trial or wall-clock cutoff.
+- Fixed and excluded dimensions are explicit, not silently dropped:
+  `query_mode` is fixed to the compiler default `single` for every enumerated
+  strategy; `rewriter=thinkqe` (including its reasoning-provider options) is
+  separate issue #9 scope and outside the frozen 81-arm config. Spotlight's
+  internal ranking weights are not exposed, so TF-IDF weighting remains term
+  selection only and has no engine weight control to enumerate. No-op/alias
+  values are still enumerated and counted as distinct valid ordinals:
+  `max_queries` 1–8 all compile to one query under `query_mode=single`,
+  `match=raw` equals `match=exact` for generated token terms, metadata/dir
+  origins emit no terms on flat dev relpaths (including empty-term cases),
+  and omitted/partial rewriter parameters normalize to an enumerated explicit
+  combination rather than forming a separate strategy.
 - Resume state is durable by contiguous shard range. The append-only shard
-  ledger stores cumulative aggregate checkpoints; each strategy outcome
-  contributes to the current checkpoint without persisting per-input or
-  per-strategy result rows. Exact Spotlight result caching
-  stays private in `runs/`; keys cover corpus/index snapshot, input identity
-  and fingerprint, exact compiled query bytes, K, scope, path cap, execution
-  settings, and rewriter round/feedback state. Every strategy is scored even
-  when all its queries hit cache. Only aggregate cache hit/miss counts are
-  written to the report. The runner preserves a 2-GiB workspace free-space
-  reserve and stops resumably before cache/output writes if the reserve would
-  be crossed; this is a storage safety guard, not a strategy or wall-clock
-  cutoff.
+  ledger (`shard-<id>.aggregate.jsonl`) stores cumulative aggregate checkpoints
+  every 100,000 outcomes by default (plus a final shard checkpoint), and
+  `shard-<id>.aggregate.checkpoint.json` mirrors the latest checkpoint
+  atomically. Each strategy outcome contributes to cumulative shard metrics;
+  the ledger stores only cumulative aggregates and the selected best/paired
+  aggregate, never per-input or per-strategy result rows. If a crash leaves a
+  stale checkpoint file after a durable log append, resume trusts the
+  append-only log and repairs the checkpoint; a checkpoint ahead of its log or
+  a mismatched shard range is rejected.
+- Exact Spotlight result caching stays private in
+  `runs/robust04-full-cartesian-dev-v1/query-cache.sqlite3` with owner-only
+  permissions. Keys cover corpus/index snapshot, input identity and SHA-256
+  fingerprint, exact compiled query bytes, K, scope, path cap, execution
+  settings, and rewriter round/phase/feedback state. A cache hit still scores
+  the full strategy; only aggregate hit/miss and cache size/row counts are
+  reported. Search timeout or adapter failure is surfaced as an explicit
+  per-input error: errored inputs are excluded from metric denominators and
+  counted under errors/timeouts/exclusions rather than silently scored as
+  misses. Verified campaign coverage is attached to every scored outcome.
+- The runner preserves a 2-GiB workspace free-space reserve and stops
+  resumably before cache/output writes if the reserve would be crossed; this
+  is a storage safety guard, not a strategy or wall-clock cutoff. Each shard
+  summary reports aggregate-only storage accounting (`storage.checkpoint` and
+  `storage.cache` byte/row/checkpoint counts), `checkpoint_every`, per-shard
+  progress (`shard_progress`), `completed_total`, and
+  `full_search_complete`.
+- Complete no-sampling execution plan: pass the read-only inventory/coverage
+  gates, enumerate every validated ordinal across contiguous disjoint shard
+  ranges (for example `--shards 8`), and run/resume every shard until
+  `full_search_complete` is true (all shard checkpoints match the declared
+  ranges and `completed_total == validated_total`). The 99-row matrix,
+  any subset, and any sampled sweep are not substitutes; no prior
+  dedup-rate or throughput benchmark is a prerequisite because aggregate
+  cache hit/miss and progress counters are collected during execution. If
+  capacity ends before completion, stop and resume later; report the partial
+  counts and do not call the search exhaustive.
 - Controls remain dev-only, K=100, four input workers, 101 unique scoped paths,
   and the frozen 30-second timeout. Report Hit@1 first, Candidate Hit@K
   (not Recall@K), Hit@100 secondarily, MRR@100, exact denominators, coverage,

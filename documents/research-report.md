@@ -112,17 +112,33 @@ regenerated, or rerun.
   match modes × 4 modifiers × 81 valid local rewriter/parameter combinations.
   The pre-validation bound is 6,345,216,000.
 - **Compiler/budget count:** direct domain validation with the real compiler
-  and `max_queries_per_topic=8` accepts all 6,345,216,000 strategies and
-  rejects 0. The iterator streams stable ordinal IDs; shards are contiguous,
-  resumable, and checked for a complete union. It does not construct billions
-  of strategy objects in memory or use a trial/time cutoff.
+  checks all 404 declared axis values under `max_queries_per_topic=8` and
+  accepts all 6,345,216,000 strategies with 0 rejected. No-op/alias values are
+  enumerated and counted rather than dropped: `max_queries` 1–8 all compile to
+  one query under `query_mode=single`, `match=raw` equals `match=exact` for
+  generated token terms, metadata/dir source origins emit no terms on flat dev
+  relpaths, and omitted/partial rewriter params normalize to one of the 81
+  explicit combinations. Fixed/excluded dimensions are explicit:
+  `query_mode=single` is fixed; `rewriter=thinkqe` is separate issue #9 scope
+  outside the frozen 81-arm config; Spotlight internal ranking weights are not
+  exposed (TF-IDF weights only select terms). The iterator streams stable
+  ordinal IDs; shards are contiguous, resumable, and checked for a complete
+  union. It does not construct billions of strategy objects in memory, refuses
+  rejected or mismatched spaces, and uses no trial/time cutoff.
 - **Execution:** uses the single `--workspace` interface, with the conventional
   local root as default. Dev-only members/qrels and a snapshot-compatible IDF
   cache are private under workspace `runs/`. Scoped Spotlight outputs are
   cached by corpus/index snapshot, input fingerprint, exact compiled query
-  bytes, K, scope, path cap, execution settings, and rewriter feedback state.
-  Every strategy is still scored on a cache hit. Persistent output contains
-  aggregate metrics and cache hit/miss totals only.
+  bytes, K, scope, path cap, execution settings, and rewriter round/phase/
+  feedback state. Every strategy is still scored on a cache hit. Timeout or
+  adapter failure is surfaced as an explicit per-input error; errored inputs
+  are excluded from metric denominators and counted under errors/timeouts/
+  exclusions instead of being scored as misses, and verified campaign coverage
+  is attached to every scored outcome. Persistent output contains aggregate
+  metrics, progress/checkpoint counts, storage counters, and cache hit/miss
+  totals only (plus the selected best strategy definition). A stale checkpoint
+  file after a durable log append is repaired from the log on resume; a
+  checkpoint ahead of its log or a mismatched shard range is rejected.
 - **Controls/selection:** dev only; K=100, four workers, 101 unique scoped
   paths, 30-second query timeout; Hit@1 primary, Candidate Hit@K and Hit@100
   secondary, then MRR@100, fewer errors/timeouts, and lower successful-input
@@ -145,7 +161,11 @@ regenerated, or rerun.
   first checkpoint interval is 100,000), no durable best candidate exists, and
   no full-search hit/miss totals have been recorded. The query cache passed
   `quick_check`; 19.4 GiB workspace space remained against the 2-GiB reserve.
-  This is not an exhaustive result.
+  This is not an exhaustive result. A post-stop precondition audit of the #8
+  code added synthetic-only fixes and tests for error/timeout exclusion,
+  verified-coverage attachment, stale-checkpoint repair, cache/storage
+  accounting, and no-op/fixed-dimension reporting; no live scoring was rerun
+  and the durable completion count remains 0 of 6,345,216,000.
 
 ### 3.9 Scalability and exact equivalence analysis (no new scoring)
 
@@ -243,9 +263,10 @@ regenerated, or rerun.
   two searches per topic, that mismatch would have disqualified PRF outcomes.
   The runner now loads the frozen exhaustive campaign config and applies its
   budget of 8 to baseline and candidate scoring without modifying the base
-  manifest. A regression test checks that two-search strategies fit the
-  evaluator budget and that the source manifest remains unchanged. This code
-  correction has not been exercised on Robust04 data; no scoring was run.
+  manifest. Synthetic regression tests exercise a two-search scored outcome
+  under the campaign budget of 8 and confirm the source manifest remains at 1.
+  This code correction has not been exercised on Robust04 data; no scoring was
+  run.
 
 ### 3.10 ThinkQE-inspired iterative expansion + reasoning layer (synthetic, offline, 2026-12-21)
 

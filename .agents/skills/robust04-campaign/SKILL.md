@@ -86,7 +86,11 @@ LLM rewriting is not part of this goal.
   subsets × 2 extractors × 32 `max_terms` × 255 nonempty field subsets × 2
   operators × 8 `max_queries` × 5 match modes × 4 modifiers × 81 valid local
   rewriter arm/parameter combinations. Validate domains with the compiler and
-  campaign budget; stream the product instead of materializing it.
+  campaign budget; stream the product instead of materializing it. No-op/alias
+  values (`max_queries` 1–8 under single query mode, raw/exact match, empty
+  metadata/dir sources) are enumerated and counted, not dropped; fixed or
+  separate dimensions (`query_mode=single`, `rewriter=thinkqe` from issue #9,
+  and Spotlight's unexposed ranking weights) are listed explicitly.
 - TF-IDF weights rank extracted terms only; no term, field, or ranking weights
   are passed to Spotlight, whose internal ranking weights are not exposed.
 
@@ -193,7 +197,9 @@ per-strategy result rows.
    persist only privacy-safe aggregate results.
 4. Generate/verify only private dev artifacts and a compatible IDF cache.
 5. Run/resume each requested full-search shard; verify the shard union and
-   completed count against the compiler-validated total.
+   completed count against the compiler-validated total (`full_search_complete`
+   and `completed_total`). Never present a partial run or the 99-row matrix as
+   exhaustive completion.
 6. Report counts, metrics, cache totals, limitations, and coverage. Never
    access the consumed held-out data or one-shot artifact.
 
