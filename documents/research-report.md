@@ -494,16 +494,40 @@ ordinal order (`s0000000000`...), built from:
   remain private in the workspace cache. The outcome projection records the
   preflight-verified coverage explicitly because `evaluate_campaign` does not
   echo a `coverage` key (regression tested).
-- **Selection and reporting:** Hit@1 first; Candidate Hit@K / Hit@100
-  secondary (exact numerators/denominators); then MRR@100, fewer
-  errors/timeouts, lower successful-input latency. Each outcome carries paired
+- **Selection and reporting:** Hit@1 first **among complete strategies only**
+  (`n_scored == 80`, `coverage == 1.0`, `status != "error"`; `scored-with-errors`
+  is eligible and ranks below error-free peers via errors/timeouts); Candidate
+  Hit@K / Hit@100 secondary (exact numerators/denominators); then MRR@100, fewer
+  errors/timeouts, lower successful-input latency. A separate max-Candidate-Hit@100
+  tracker (`best_hit100`, same completeness rule with a Hit@100-first ordering:
+  Hit@100 rate, then hits/n_scored/coverage, then MRR/errors/timeouts/latency) is
+  reported alongside `best`. Each outcome carries paired
   baseline aggregate cross-tabs (candidate-only/baseline-only/both/neither,
   paired delta, exact McNemar p for Hit@1 and Hit@100; MRR mean paired delta and
-  win/tie counts) with no per-input rows. Summary JSON reports best completed
-  outcome, its strategy values, full/partial design scope, and bounded
-  comparisons against 33/80, 48/80 (60%), and 64/80 (80%); these are
+  win/tie counts) with no per-input rows. Exclusion accounting is aggregate-only
+  (`exclusions_by_reason` counts); `error_strategies` counts whole-strategy
+  exceptions only while per-topic errors are the separate `errors`/`timeouts`
+  counters. Summary JSON reports both completed leaders, their strategy values
+  and exact hits/80 with paired baselines, full/partial design scope, and bounded
+  comparisons of each leader against 33/80, 48/80 (60%), 64/80 (80%), and the
+  ultimate 80/80 (100% baseline-uplift) dev target; 48/80 and 64/80 are
+  intermediate milestones and all are
   exploratory dev targets, not a held-out authorization. Kaseifu Hit@1
   references 0.40/0.44 remain aspirational context only.
+- **Latency-gate fix (runner-level; frozen evaluator/base manifest unchanged):**
+  per-query execution timeout stays 30s, but the optimizer reports summed
+  per-topic latency (all queries plus extraction) while `evaluator._gate_topic`
+  compares one `latency_s` value against `query_timeout_s`. The runner scoring
+  manifest therefore scales the gate to `max_queries_per_topic * query_timeout_s`
+  (8 * 30s = 240s) so successful multi-query (e.g. PRF two-query) topics with
+  summed latency above 30s are no longer disqualified when each query respected
+  30s. Query-cache keys/timeout behavior are unchanged, so the existing private
+  `query-cache.sqlite3` remains reusable; the run fingerprint binds the new
+  scoring budgets/runner code, so the live sweep must restart from fresh shard
+  logs (keep the cache, delete prior-fingerprint shard logs/checkpoints/summaries;
+  parent handles the live workspace). Regression tests use synthetic 2 x 20s
+  multi-query latencies to prove `n_scored == 80`, no latency disqualification,
+  and an 80-topic paired comparison.
 - **Resource estimate and parent dry check:** 3,531 strategies x 80 dev inputs =
   282,480 strategy-input evaluations; worst-case query calls before exact-query
   cache reuse = 466,080 (667 no-rewriter x 1, 2,295 PRF x 2,569 q2d x 1 per
@@ -529,8 +553,8 @@ ordinal order (`s0000000000`...), built from:
   qrels, split, budgets, prior results, and all one-shot artifacts are
   unchanged.
 - **Checks:** `uv run pytest -q tests/test_robust04_covering.py
-  tests/test_robust04_covering_runner.py` -> 14 passed; full
-  `uv run pytest -q` -> 280 passed, 3 skipped; `git diff --check` clean.
+  tests/test_robust04_covering_runner.py` -> 18 passed; full
+  `uv run pytest -q` -> 284 passed, 3 skipped; `git diff --check` clean.
   No live scoring or held-out access is part of this implementation workspace.
 
 ---

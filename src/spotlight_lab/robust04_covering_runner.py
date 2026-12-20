@@ -12,7 +12,31 @@ ordinal order with:
 - durable contiguous shard checkpoints plus an append-only aggregate log
   validated against a run fingerprint on resume;
 - aggregate-only metrics, exact numerators/denominators, paired baseline
-  cross-tabs, and a Hit@1-first selection key.
+  cross-tabs, a Hit@1-first selection key over complete strategies, and a
+  separate max-Candidate-Hit@100 tracker.
+
+Latency-gate semantics (runner-level, frozen evaluator unchanged):
+Spotlight searches use a per-query timeout (30s). The optimizer sums
+per-query search latency plus extraction time into one per-topic
+``latency_s`` value. ``_scoring_manifest`` therefore scales the scoring
+``query_timeout_s`` to ``max_queries_per_topic * query_timeout_s``
+(8 * 30s = 240s) so a topic whose individual queries each respect the
+per-query timeout is never disqualified because of summed latency. The
+frozen base manifest and ``evaluator._gate_topic`` are unchanged; only the
+runner-supplied scoring copy carries the scaled gate. Query-cache keys keep
+the per-query 30s timeout dimension, so the private query cache remains
+reusable across this fix.
+
+Selection completeness: ``best`` (Hit@1-first) and ``best_hit100``
+(max Candidate Hit@100) only consider complete outcomes
+(``n_scored == expected`` dev inputs, ``coverage == 1.0``,
+``status != "error"``). ``scored-with-errors`` (some per-topic adapter
+errors but a full denominator) is eligible and ranks below error-free
+peers through the errors/timeouts tie-breakers. Whole-strategy exceptions
+(``status == "error"``) increment ``error_strategies`` only; per-topic
+adapter errors increment the separate ``errors``/``timeouts`` counters.
+Exclusion accounting is aggregate-only (``exclusions_by_reason`` counts,
+no topic IDs/paths/terms/queries).
 
 The runner never opens held-out inputs/artifacts, never writes outside the
 workspace, and only emits aggregate counts/metrics or public schema values.
@@ -390,9 +414,17 @@ def verify_completed_counts(
 def _empty_aggregate() -> dict:
     return {
         "strategy_outcomes": 0,
+        # Whole-strategy exceptions only (row status == "error"). Per-topic
+        # adapter failures are counted separately in errors/timeouts and do
+        # not increment this counter.
         "error_strategies": 0,
         "scored_input_outcomes": 0,
         "excluded_inputs": 0,
+        # Aggregate-only exclusion counts by evaluator reason string (no
+        # topic IDs/paths/terms/queries). Example keys:
+        # "budget-exceeded:latency ...", "budget-exceeded:queries ...",
+        # "no-relevant", "missing-qrels".
+        "exclusions_by_reason": {},
         "coverage_sum": 0.0,
         "coverage_observations": 0,
         "hit1_hits": 0,
@@ -406,6 +438,9 @@ def _empty_aggregate() -> dict:
         "cache_hits": 0,
         "cache_misses": 0,
         "best": None,
+        # Max Candidate Hit@100 among complete strategies (Hit@100-first
+        # ordering; see _select_best_hit100). Reported alongside best.
+        "best_hit100": None,
         "baseline": None,
     }
 
@@ -438,6 +473,10 @@ def _privacy_safe_outcome(
     ``evaluate_campaign`` does not echo campaign coverage. The caller supplies
     the preflight-verified coverage explicitly so outcomes never record a
     spurious 0.0.
+
+    Exclusion accounting is aggregate-only: ``exclusions_by_reason`` copies
+    the evaluator's per-reason counts (reason string -> count) without topic
+    IDs, paths, terms, queries, or rankings.
     """
     aggregate = scored.get("aggregate", {})
     n_scored = int(scored.get("n_scored") or 0)
@@ -506,6 +545,12 @@ def _privacy_safe_outcome(
             "p50": latency_summary.get("p50"),
             "p95": latency_summary.get("p95"),
         }
+    raw_reasons = scored.get("exclusions_by_reason", {})
+    exclusions_by_reason: dict[str, int] = {}
+    if isinstance(raw_reasons, dict):
+        for reason, count in raw_reasons.items():
+            if isinstance(reason, str) and isinstance(count, int) and count > 0:
+                exclusions_by_reason[reason] = count
     return {
         "ordinal": ordinal,
         "strategy_id": strategy_id,
@@ -517,6 +562,7 @@ def _privacy_safe_outcome(
         "MRR@100": mrr,
         "n_scored": n_scored,
         "n_excluded": int(scored.get("n_excluded_or_disqualified") or 0),
+        "exclusions_by_reason": exclusions_by_reason,
         "coverage": float(coverage),
         "zero_candidates": sum(not ranking for ranking in rankings.values()),
         "errors": error_count,
@@ -529,8 +575,28 @@ def _privacy_safe_outcome(
     }
 
 
-def _accumulate_outcome(aggregate: dict, row: dict) -> dict:
+def _accumulate_outcome(
+    aggregate: dict, row: dict, *, expected_n: int | None = None
+) -> dict:
+    """Fold one privacy-safe outcome into cumulative shard aggregates.
+
+    ``error_strategies`` counts whole-strategy exceptions only
+    (``row status == "error"``). Per-topic adapter failures stay in the
+    separate ``errors``/``timeouts`` counters. ``exclusions_by_reason``
+    accumulates aggregate-only evaluator exclusion counts.
+    """
+    if expected_n is None:
+        expected_n = int(robust04_covering.DEV_INPUTS)
     updated = dict(aggregate)
+    # Tolerate aggregates persisted before best_hit100/exclusions_by_reason
+    # existed (e.g. in-memory migration in tests); fresh aggregates from
+    # _empty_aggregate already carry both keys.
+    if not isinstance(updated.get("exclusions_by_reason"), dict):
+        updated["exclusions_by_reason"] = {}
+    else:
+        updated["exclusions_by_reason"] = dict(updated["exclusions_by_reason"])
+    if "best_hit100" not in updated:
+        updated["best_hit100"] = None
     updated["strategy_outcomes"] += 1
     updated["errors"] += int(row.get("errors", 0))
     updated["timeouts"] += int(row.get("timeouts", 0))
@@ -538,6 +604,12 @@ def _accumulate_outcome(aggregate: dict, row: dict) -> dict:
     updated["cache_hits"] += int(row.get("cache_hits", 0))
     updated["cache_misses"] += int(row.get("cache_misses", 0))
     updated["excluded_inputs"] += int(row.get("n_excluded", 0))
+    row_reasons = row.get("exclusions_by_reason", {})
+    if isinstance(row_reasons, dict):
+        merged = updated["exclusions_by_reason"]
+        for reason, count in row_reasons.items():
+            if isinstance(reason, str) and isinstance(count, int) and count > 0:
+                merged[reason] = int(merged.get(reason, 0)) + count
     coverage = row.get("coverage")
     if isinstance(coverage, (int, float)) and math.isfinite(coverage):
         updated["coverage_sum"] += float(coverage)
@@ -561,11 +633,64 @@ def _accumulate_outcome(aggregate: dict, row: dict) -> dict:
         latency_n = int(row.get("latency_n", n_scored))
         updated["latency_sum_s"] += float(latency) * latency_n
         updated["latency_observations"] += latency_n
-    updated["best"] = _select_best(updated.get("best"), row)
+    updated["best"] = _select_best(
+        updated.get("best"), row, expected_n=int(expected_n)
+    )
+    updated["best_hit100"] = _select_best_hit100(
+        updated.get("best_hit100"), row, expected_n=int(expected_n)
+    )
     return updated
 
 
-def _select_best(current: dict | None, candidate: dict) -> dict:
+def _is_complete_outcome(row: dict, expected_n: int) -> bool:
+    """Eligibility for best/best_hit100 selection.
+
+    A strategy is complete when it scored the full expected denominator
+    (``n_scored == expected_n``), carries the preflight-verified coverage
+    (``coverage == 1.0``), and did not fail as a whole
+    (``status != "error"``). ``scored-with-errors`` is eligible: per-topic
+    adapter errors keep the full denominator but rank below error-free
+    peers via the errors/timeouts tie-breakers.
+    """
+    if not isinstance(row, dict):
+        return False
+    if row.get("status") == "error":
+        return False
+    try:
+        n_scored = int(row.get("n_scored", -1))
+    except (TypeError, ValueError):
+        return False
+    if n_scored != int(expected_n):
+        return False
+    coverage = row.get("coverage")
+    if not isinstance(coverage, (int, float)) or not math.isfinite(coverage):
+        return False
+    return float(coverage) == 1.0
+
+
+def _select_best(
+    current: dict | None, candidate: dict, *, expected_n: int | None = None
+) -> dict | None:
+    """Hit@1-first selection among complete strategies only.
+
+    Incomplete candidates (fewer than ``expected_n`` scored inputs,
+    coverage != 1.0, or whole-strategy error) never displace a complete
+    best and never become best on their own. ``expected_n`` defaults to
+    the frozen 80-input dev denominator; synthetic tests pass their own
+    denominator explicitly.
+    """
+    if expected_n is None:
+        expected_n = int(robust04_covering.DEV_INPUTS)
+    candidate_ok = _is_complete_outcome(candidate, int(expected_n))
+    current_ok = (
+        _is_complete_outcome(current, int(expected_n))
+        if current is not None else False
+    )
+    if not candidate_ok:
+        return current
+    if current is None or not current_ok:
+        return candidate
+
     def key(row: dict) -> tuple:
         hit1 = (row.get("primary_Hit@1") or {}).get("rate")
         hitk = (row.get("candidate_Hit@K") or {}).get("rate")
@@ -579,8 +704,55 @@ def _select_best(current: dict | None, candidate: dict) -> dict:
             -int(row.get("timeouts", 0)),
             -(float("inf") if latency is None else latency),
         )
-    if current is None:
+    return candidate if key(candidate) > key(current) else current
+
+
+def _select_best_hit100(
+    current: dict | None, candidate: dict, *, expected_n: int | None = None
+) -> dict | None:
+    """Max-Candidate-Hit@100 selection among complete strategies only.
+
+    Ordering prefers higher Candidate Hit@100 rate, then exact hit count,
+    n_scored/coverage, then MRR@100, then fewer errors/timeouts, then lower
+    successful-input latency. Completeness uses the same rule as
+    :func:`_select_best` (``scored-with-errors`` eligible).
+    """
+    if expected_n is None:
+        expected_n = int(robust04_covering.DEV_INPUTS)
+    candidate_ok = _is_complete_outcome(candidate, int(expected_n))
+    current_ok = (
+        _is_complete_outcome(current, int(expected_n))
+        if current is not None else False
+    )
+    if not candidate_ok:
+        return current
+    if current is None or not current_ok:
         return candidate
+
+    def key(row: dict) -> tuple:
+        candidate_block = row.get("candidate_Hit@K") or {}
+        hitk_rate = candidate_block.get("rate")
+        hitk_hits = candidate_block.get("hits")
+        mrr = row.get("MRR@100")
+        latency = (row.get("latency_s") or {}).get("mean")
+        try:
+            n_scored = int(row.get("n_scored", 0))
+        except (TypeError, ValueError):
+            n_scored = 0
+        try:
+            coverage = float(row.get("coverage", 0.0))
+        except (TypeError, ValueError):
+            coverage = 0.0
+        return (
+            -1.0 if hitk_rate is None else float(hitk_rate),
+            -1 if not isinstance(hitk_hits, int) else hitk_hits,
+            n_scored,
+            coverage,
+            -1.0 if mrr is None else float(mrr),
+            -int(row.get("errors", 0)),
+            -int(row.get("timeouts", 0)),
+            -(float("inf") if latency is None else float(latency)),
+        )
     return candidate if key(candidate) > key(current) else current
 
 
@@ -774,13 +946,52 @@ def _campaign_config() -> dict:
         or coverage.get("fail_closed") is not True
     ):
         raise ValueError("covering campaign coverage gate mismatch")
+    # Ultimate dev Hit@100 target: 80/80 (100% baseline uplift) with 48/80
+    # and 64/80 as intermediate milestones. Historical reference is unchanged.
+    target = config.get("dev_hit100_target", {})
+    if (
+        target.get("hits") != robust04_covering.DEV_INPUTS
+        or target.get("n") != robust04_covering.DEV_INPUTS
+        or float(target.get("rate", 0)) != 1.0
+    ):
+        raise ValueError("covering campaign ultimate Hit@100 target mismatch")
+    aspirational = config.get("issue_targets_aspirational", {})
+    if (
+        (aspirational.get("Hit@100_60pct", {}).get("hits") != 48)
+        or (aspirational.get("Hit@100_80pct", {}).get("hits") != 64)
+        or (aspirational.get("Hit@100_100pct", {}).get("hits")
+            != robust04_covering.DEV_INPUTS)
+        or (aspirational.get("Hit@100_100pct", {}).get("n")
+            != robust04_covering.DEV_INPUTS)
+    ):
+        raise ValueError("covering campaign aspirational Hit@100 milestones mismatch")
     return config
 
 
 def _scoring_manifest(base_manifest: dict, config: dict) -> dict:
+    """Derive the runner scoring manifest without mutating frozen inputs.
+
+    The frozen base manifest keeps its historical single-query budget
+    (``max_queries_per_topic=1``, ``query_timeout_s=30``) and the frozen
+    evaluator is unchanged. The covering campaign scores up to 8 queries
+    per topic, and the optimizer reports summed per-topic latency (all
+    queries plus extraction). The scoring copy therefore keeps the
+    per-query 30s execution timeout but scales the evaluator latency gate
+    to ``max_queries_per_topic * query_timeout_s`` (8 * 30s = 240s), so a
+    topic whose individual queries each respect 30s is never disqualified
+    for summed latency. Query-cache keys keep the per-query timeout and
+    are unaffected.
+    """
     manifest = dict(base_manifest)
     budgets = dict(base_manifest.get("budgets", {}))
-    budgets["max_queries_per_topic"] = config["budgets"]["max_queries_per_topic"]
+    max_queries = int(config["budgets"]["max_queries_per_topic"])
+    budgets["max_queries_per_topic"] = max_queries
+    try:
+        per_query_timeout = float(config.get(
+            "query_timeout_s", budgets.get("query_timeout_s", 30.0)))
+    except (TypeError, ValueError):
+        per_query_timeout = 30.0
+    budgets["query_timeout_s"] = per_query_timeout * max_queries
     manifest["budgets"] = budgets
     return manifest
 
@@ -974,6 +1185,14 @@ def _execute_covering_sequence(
     aggregate = journal.aggregate
     if not isinstance(aggregate, dict) or "strategy_outcomes" not in aggregate:
         raise ValueError("shard aggregate has an unexpected shape")
+    # Migrate pre-fix aggregates that lack the newer aggregate-only keys.
+    if not isinstance(aggregate.get("exclusions_by_reason"), dict):
+        aggregate["exclusions_by_reason"] = {}
+    if "best_hit100" not in aggregate:
+        aggregate["best_hit100"] = None
+    # Completeness denominator follows the scored dev universe for this
+    # invocation (80 in production; synthetic fixtures pass their own size).
+    expected_n = len(dev_qrels)
 
     baseline_before = (cache.hits, cache.misses)
     baseline_data = optimizer._execute_strategy(
@@ -1093,7 +1312,7 @@ def _execute_covering_sequence(
                 "cache_hits": cache.hits - before[0],
                 "cache_misses": cache.misses - before[1],
             }
-        aggregate = _accumulate_outcome(aggregate, row)
+        aggregate = _accumulate_outcome(aggregate, row, expected_n=expected_n)
         completed_count = ordinal - start + 1
         if completed_count % checkpoint_every == 0 or ordinal + 1 == stop:
             journal.append_checkpoint(ordinal + 1, aggregate)
@@ -1115,6 +1334,14 @@ def _execute_covering_sequence(
 
 
 def _comparison_to_reference(best: dict | None, config: dict, *, full_design_complete: bool) -> dict | None:
+    """Bounded dev comparison for one selected outcome.
+
+    Shared by the Hit@1-first ``best`` and the Hit@100-first ``best_hit100``
+    trackers: both report exact Candidate Hit@100 hits/n against the frozen
+    historical 33/80 reference, the 48/80 (60%) and 64/80 (80%) intermediate
+    milestones, and the ultimate 80/80 (100% baseline-uplift) dev target.
+    These are exploratory dev targets, not a held-out authorization.
+    """
     if best is None:
         return None
     candidate = best.get("candidate_Hit@K") or {}
@@ -1144,9 +1371,14 @@ def _comparison_to_reference(best: dict | None, config: dict, *, full_design_com
         "beats_or_ties_historical_dev_best": hits >= historical_hits if n == historical_n else None,
         "reaches_60pct_target_48_of_80": hits >= 48 if n == 80 else None,
         "reaches_80pct_target_64_of_80": hits >= 64 if n == 80 else None,
+        "reaches_100pct_target_80_of_80": hits >= 80 if n == 80 else None,
         "note": (
-            "Best is selected on dev by Hit@1 first, then Candidate Hit@K/Hit@100, "
-            "MRR@100, errors/timeouts, and latency. Dev selection is optimistic "
+            "Best is selected on dev from complete strategies only "
+            "(n_scored == expected dev inputs, coverage == 1.0, status not "
+            "error) by Hit@1 first, then Candidate Hit@K/Hit@100, "
+            "MRR@100, errors/timeouts, and latency. The separate best_hit100 "
+            "tracker uses the same completeness rule with a Hit@100-first "
+            "ordering. Dev selection is optimistic "
             "and does not authorize a held-out run."
         ),
     }
@@ -1340,6 +1572,16 @@ def run_covering(
             "strategy": items[ordinal]["strategy"],
             "stage": items[ordinal]["stage"],
         }
+    best_hit100 = aggregate.get("best_hit100")
+    if best_hit100 is not None:
+        ordinal_hit100 = int(best_hit100["ordinal"])
+        if not 0 <= ordinal_hit100 < total:
+            raise ValueError("best_hit100 strategy ordinal is outside the design")
+        best_hit100 = {
+            **best_hit100,
+            "strategy": items[ordinal_hit100]["strategy"],
+            "stage": items[ordinal_hit100]["stage"],
+        }
     checkpoint_counts, _range_map, ranges_match = _checkpoint_summary(
         run_dir,
         total=total,
@@ -1372,10 +1614,15 @@ def run_covering(
         "cache_misses": aggregate["cache_misses"],
         "aggregate": aggregate,
         "best_aggregate": best,
+        "best_hit100_aggregate": best_hit100,
         "historical_dev_best": config["historical_dev_best"],
         "issue_targets_aspirational": config["issue_targets_aspirational"],
+        "dev_hit100_target": config["dev_hit100_target"],
         "comparison_to_reference": _comparison_to_reference(
             best, config, full_design_complete=full_design_complete
+        ),
+        "comparison_hit100_to_reference": _comparison_to_reference(
+            best_hit100, config, full_design_complete=full_design_complete
         ),
         "elapsed_s_this_invocation": elapsed_s,
         "elapsed_s_strategy_loop": strategy_loop_s,

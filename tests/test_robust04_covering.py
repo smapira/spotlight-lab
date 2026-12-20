@@ -145,6 +145,10 @@ def test_frozen_config_matches_design_summary_and_reference_targets():
     assert config["historical_dev_best"]["Hit@1"] == {"hits": 0, "n": 80, "rate": 0.0}
     assert config["issue_targets_aspirational"]["Hit@100_60pct"]["hits"] == 48
     assert config["issue_targets_aspirational"]["Hit@100_80pct"]["hits"] == 64
+    assert config["issue_targets_aspirational"]["Hit@100_100pct"] == {"hits": 80, "n": 80, "rate": 1.0}
+    assert config["dev_hit100_target"]["hits"] == 80
+    assert config["dev_hit100_target"]["n"] == 80
+    assert config["dev_hit100_target"]["rate"] == 1.0
     assert config["llm"] is False
     assert config["heldout"].startswith("prohibited")
 

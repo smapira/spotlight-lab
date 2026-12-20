@@ -500,18 +500,31 @@ uv run python -m spotlight_lab.robust04_covering_runner \
   --checkpoint-every 100
 ```
 
-- The runner records Hit@1 first, Candidate Hit@K / Hit@100 secondary (exact
+- The runner records Hit@1 first **among complete strategies only**
+  (`n_scored == 80`, `coverage == 1.0`, `status != "error"`; `scored-with-errors`
+  is eligible and ranks below error-free peers via the errors/timeouts
+  tie-breakers), then Candidate Hit@K / Hit@100 secondary (exact
   numerators/denominators), then MRR@100, errors/timeouts, and successful-input
-  latency. Outcomes include aggregate paired baseline cross-tabs (candidate-
+  latency. A separate max-Candidate-Hit@100 tracker (`best_hit100`, same
+  completeness rule with a Hit@100-first ordering) is reported alongside `best`.
+  Outcomes include aggregate paired baseline cross-tabs (candidate-
   only/baseline-only/both/neither, paired delta, exact McNemar p; MRR paired
   delta and wins/ties) and never persist topic/document IDs, paths, terms,
-  queries, or raw rankings. The owner-only SQLite exact-query cache lives under
+  queries, or raw rankings. Exclusion accounting is aggregate-only
+  (`exclusions_by_reason` counts, no per-input rows). `error_strategies` counts
+  whole-strategy exceptions only; per-topic adapter errors are the separate
+  `errors`/`timeouts` counters. The owner-only SQLite exact-query cache lives under
   the workspace run directory and is keyed by snapshot + exact query bytes +
   scope + path cap + timeout + adapter protocol; every strategy is still
   scored, and identical raw results are reused across inputs/phases.
 - Controls stay consistent with the frozen campaign: dev only, K=100, four
-  workers, 101 scoped paths, 30-second timeout, `max_queries_per_topic=8`
+  workers, 101 scoped paths, 30-second per-query timeout, `max_queries_per_topic=8`
   applied from this config without changing `datasets/robust04_manifest.json`.
+  Runner scoring scales the evaluator latency gate to
+  `max_queries_per_topic * query_timeout_s` (8 * 30s = 240s) so summed
+  multi-query topic latency is gated with per-query timeout semantics; the
+  frozen base manifest and evaluator are unchanged and per-query cache
+  keys/timeout behavior is unchanged.
   The benchmark inventory/hash and dev-input checks plus 80/80 scoped coverage
   gate run before scoring. Held-out inputs/artifacts are never opened or rerun.
 - Resource bound and measured dry check: 282,480 strategy-input evaluations;
@@ -527,8 +540,21 @@ uv run python -m spotlight_lab.robust04_covering_runner \
   (`query-cache.sqlite3`, `idf-cache.json`, `shard-*` logs/checkpoints/summary,
   all owner-only). Do not copy raw cache contents into the repository or issue;
   the shard summary JSON is aggregate-only and includes the design scope,
-  completed/partial status, best strategy, and comparison with 33/80 and the
-  aspirational 48/80 and 64/80 dev targets.
+  completed/partial status, best strategy, `best_hit100` strategy, and bounded
+  comparisons of each leader against 33/80 (historical), 48/80 (60%), 64/80 (80%),
+  and the ultimate 80/80 (100% baseline-uplift) dev target. The ultimate dev
+  Hit@100 target is 80/80; 48/80 and 64/80 are intermediate milestones
+  (exploratory dev targets only; no held-out authorization).
+- Safe rerun after the latency-gate/completeness fix (parent handles the live
+  workspace; this worktree never touches it): stop the live sweep, keep
+  `runs/robust04-covering-dev-v1/query-cache.sqlite3` (cache-key dimensions are
+  unchanged, so exact raw results remain reusable; keep `idf-cache.json` while
+  the corpus snapshot is unchanged), delete prior-fingerprint
+  `shard-*.covering.jsonl` / `shard-*.covering.checkpoint.json` /
+  `shard-*.covering.summary.json` (the run fingerprint binds runner code and
+  scoring budgets, so old shard aggregates cannot be resumed), then restart the
+  runner. Design sequence/counts (3,531), budgets, dev-only/held-out/privacy
+  constraints, and the historical reference are unchanged.
 - Existing full-cartesian/staged runners, prior campaign results, the consumed
   one-shot held-out artifact, evaluator, qrels, split, and base budgets are
   unchanged. No new dependencies or `pyproject.toml` changes.
